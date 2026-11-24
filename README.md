@@ -10,7 +10,7 @@ Simple goals:
 
 How it works:
 * Claude is used FOR THE UI AND BUGFIXING(as little as possible only when I was super stumped) I WRITE THE CODE
-* AES-GCM encryption, Argon2 KDF for security
+* XChaCha20Poly1305 encryption, Argon2 KDF for security
 * FastCDC, killing two birds with one stone as chunks create easy deduplication and prevent whole files being re-encrypted
 * zstd compression
 * Slint(the Claude UI in question)
