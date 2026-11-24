@@ -21,3 +21,7 @@ Linux: use Nix.
 simply [install Nix](nixos.org/download) and run nix run github:rvsfirecreeper/libak
 MacOS and windows: download the binary from releases page
 that's it.
+
+## Configuration
+
+As of currently, .config/libak/theme.conf, %APPDATA%/libak/theme.conf, and Library/Application Support/libak/theme.conf

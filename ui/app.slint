@@ -277,7 +277,7 @@ export component AppWindow inherits Window {
                 Rectangle { height: 6px; }
                 Label { text: "Skip these (optional)"; }
                 Hint {
-                    text: "A folder skips everything inside it, e.g. ~/.local/share/Steam. Relative paths start from the folder above.";
+                    text: "A folder skips everything inside it, e.g. ~/.local/share/Steam. Relative paths start from the folder above. Don't start paths with ./ (it isn't supported). Patterns and regex (*, .*, *.tmp) aren't supported either, only exact paths.";
                 }
                 HorizontalLayout {
                     spacing: 8px;

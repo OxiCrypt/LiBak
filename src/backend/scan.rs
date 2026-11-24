@@ -20,7 +20,12 @@ use super::types::{ScanResult, SymlinkType};
 use crate::Error::{self, InvariantsFailed};
 use std::{fs, path::Path};
 pub(super) fn scan(root: &Path, path: &Path, exclude: &[&Path]) -> Result<Vec<ScanResult>, Error> {
-    if exclude.contains(&path) {
+    if exclude.contains(&path)
+        || match path.strip_prefix(root) {
+            Ok(p) => exclude.contains(&p),
+            Err(_) => false,
+        }
+    {
         return Ok(vec![]);
     }
     if fs::symlink_metadata(path)?.file_type().is_symlink() {
