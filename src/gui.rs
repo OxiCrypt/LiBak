@@ -164,6 +164,42 @@ pub fn run() -> Result<(), slint::PlatformError> {
         }
     });
 
+    ui.set_can_browse(cfg!(feature = "file-picker"));
+    // Async on purpose: macOS only allows native dialogs on the main thread, and the
+    // async API hands the dialog to it while the UI keeps running. A cancelled or
+    // unavailable dialog (e.g. no portal on Linux) just does nothing; typing a path
+    // always works.
+    #[cfg(feature = "file-picker")]
+    ui.on_browse({
+        let weak = ui.as_weak();
+        move |which| {
+            let Some(ui) = weak.upgrade() else { return };
+            let which = which.to_string();
+            let start = expand_path(match which.as_str() {
+                "target" => ui.get_target_path(),
+                _ => ui.get_source_path(),
+            }
+            .as_str());
+            let weak = weak.clone();
+            _ = slint::spawn_local(async move {
+                let mut dialog = rfd::AsyncFileDialog::new();
+                if start.is_dir() {
+                    dialog = dialog.set_directory(&start);
+                }
+                let Some(picked) = dialog.pick_folder().await else {
+                    return;
+                };
+                let path = picked.path().to_string_lossy().into_owned();
+                let Some(ui) = weak.upgrade() else { return };
+                match which.as_str() {
+                    "source" => ui.set_source_path(path.into()),
+                    "target" => ui.set_target_path(path.into()),
+                    _ => ui.invoke_add_exclusion(path.into()),
+                }
+            });
+        }
+    });
+
     let exclusions: Rc<VecModel<SharedString>> = Rc::new(VecModel::default());
     ui.set_exclusions(ModelRc::from(exclusions.clone()));
     ui.on_add_exclusion({

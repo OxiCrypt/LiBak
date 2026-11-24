@@ -202,6 +202,13 @@ export component AppWindow inherits Window {
 
     // Shared state
     in property <bool> busy;
+    // Whether this build has native folder dialogs (the "file-picker" feature).
+    in property <bool> can-browse;
+    callback browse(string);
+    // Held at the root (not in the fields) so they survive tab switches and so the
+    // folder picker can fill them in.
+    in-out property <string> source-path;
+    in-out property <string> target-path;
     in property <string> message;
     in property <bool> message-is-error;
     in-out property <int> page: 0;
@@ -264,9 +271,19 @@ export component AppWindow inherits Window {
                 alignment: start;
 
                 Label { text: "Folder to back up"; }
-                source := Field {
-                    placeholder: "/home/you/Documents";
-                    enabled: !root.busy;
+                HorizontalLayout {
+                    spacing: 8px;
+                    source := Field {
+                        text <=> root.source-path;
+                        placeholder: "/home/you/Documents";
+                        enabled: !root.busy;
+                        horizontal-stretch: 1;
+                    }
+                    if root.can-browse: Btn {
+                        text: "Browse…";
+                        enabled: !root.busy;
+                        clicked => { root.browse("source"); }
+                    }
                 }
                 Label { text: "Backup name"; }
                 name := Field {
@@ -289,6 +306,11 @@ export component AppWindow inherits Window {
                             root.add-exclusion(self.text);
                             self.text = "";
                         }
+                    }
+                    if root.can-browse: Btn {
+                        text: "Browse…";
+                        enabled: !root.busy;
+                        clicked => { root.browse("skip"); }
                     }
                     Btn {
                         text: "Add";
@@ -410,9 +432,19 @@ export component AppWindow inherits Window {
 
                 Rectangle { height: 6px; }
                 Label { text: "Restore into (must be an empty folder)"; }
-                target := Field {
-                    placeholder: "/home/you/restored";
-                    enabled: !root.busy;
+                HorizontalLayout {
+                    spacing: 8px;
+                    target := Field {
+                        text <=> root.target-path;
+                        placeholder: "/home/you/restored";
+                        enabled: !root.busy;
+                        horizontal-stretch: 1;
+                    }
+                    if root.can-browse: Btn {
+                        text: "Browse…";
+                        enabled: !root.busy;
+                        clicked => { root.browse("target"); }
+                    }
                 }
                 Label { text: "Password"; }
                 restore-pw := Field {
