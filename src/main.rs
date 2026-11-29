@@ -64,6 +64,8 @@ pub enum Error {
     InvalidPassword,
     /// avoids hard failing with scary tampering warnings on some data
     TargetNotEmpty,
+    /// Not to be confused with `TargetNotEmpty`, this signifies the target for an export of a backup already exists
+    TargetExists,
     /// Argon2 Error
     // PHOSPHOROUS theen Sulfur Chlorine and Argon POTASSIUM calcium so y'all grow strong SCANDIUM Titanium Vanadium and Chromium and Manganeeeeeeeeese
     // This is the periodic table noble gases stable Halogens and Alkali react aggressively each period will see new outer shells while electrons are added moving to the right

@@ -18,7 +18,9 @@
 
 use crate::{
     AppWindow, BackupItem, Error,
-    backend::{BackupSummary, full_backup, full_restore, list_backups},
+    backend::{
+        BackupSummary, export_backup, full_backup, full_restore, import_backup, list_backups,
+    },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{
@@ -78,6 +80,7 @@ fn describe(e: &Error) -> String {
         Error::CryptoError => {
             "This backup is damaged or has been tampered with, and can't be trusted.".into()
         }
+        Error::TargetExists => "That file already exists. Pick a new file name.".into(),
         Error::TargetNotEmpty => "The restore folder must be empty.".into(),
         Error::NonExistent => "That file or folder doesn't exist.".into(),
         Error::NoDataDir => "Couldn't find a place to store backups on this system.".into(),
@@ -177,6 +180,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let which = which.to_string();
             let start = expand_path(match which.as_str() {
                 "target" => ui.get_target_path(),
+                "export" => ui.get_export_path(),
+                "import" => ui.get_import_path(),
                 _ => ui.get_source_path(),
             }
             .as_str());
@@ -185,8 +190,15 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 let mut dialog = rfd::AsyncFileDialog::new();
                 if start.is_dir() {
                     dialog = dialog.set_directory(&start);
+                } else if let Some(parent) = start.parent().filter(|p| p.is_dir()) {
+                    dialog = dialog.set_directory(parent);
                 }
-                let Some(picked) = dialog.pick_folder().await else {
+                let picked = match which.as_str() {
+                    "export" => dialog.set_file_name("backup.tar").save_file().await,
+                    "import" => dialog.pick_file().await,
+                    _ => dialog.pick_folder().await,
+                };
+                let Some(picked) = picked else {
                     return;
                 };
                 let path = picked.path().to_string_lossy().into_owned();
@@ -194,6 +206,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 match which.as_str() {
                     "source" => ui.set_source_path(path.into()),
                     "target" => ui.set_target_path(path.into()),
+                    "export" => ui.set_export_path(path.into()),
+                    "import" => ui.set_import_path(path.into()),
                     _ => ui.invoke_add_exclusion(path.into()),
                 }
             });
@@ -286,6 +300,64 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     ui.set_busy(false);
                     match result {
                         Ok(()) => show_message(&ui, "Restore finished.", false),
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_start_export({
+        let weak = ui.as_weak();
+        move |index, target, password| {
+            let Some(ui) = weak.upgrade() else { return };
+            let password = Zeroizing::new(password.to_string());
+            let Some(id) = usize::try_from(index)
+                .ok()
+                .and_then(|i| IDS.with_borrow(|ids| ids.get(i).cloned()))
+            else {
+                show_message(&ui, "Pick a backup first.", true);
+                return;
+            };
+            let target = expand_path(target.as_str());
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = export_backup(&id, &password, &target);
+                drop(password);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(()) => show_message(&ui, "Export finished.", false),
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_start_import({
+        let weak = ui.as_weak();
+        move |path| {
+            let Some(ui) = weak.upgrade() else { return };
+            let path = expand_path(path.as_str());
+            if !path.is_file() {
+                show_message(&ui, "That file doesn't exist.", true);
+                return;
+            }
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = import_backup(&path);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(()) => {
+                            refresh(&ui);
+                            show_message(&ui, "Import finished.", false);
+                        }
                         Err(e) => show_message(&ui, describe(&e), true),
                     }
                 });

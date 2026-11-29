@@ -17,6 +17,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 mod backup;
+mod backup_management;
 mod chunking;
 mod list;
 mod manifest_store;
@@ -26,12 +27,13 @@ mod scan;
 mod types;
 #[cfg(test)]
 use backup::backup;
+pub(crate) use backup::full_backup;
+pub(crate) use backup_management::{export_backup, import_backup};
+pub(crate) use list::{BackupSummary, list_backups};
 #[cfg(test)]
 use manifest_store::read_manifests;
 #[cfg(test)]
 use manifest_store::write_manifests;
-pub(crate) use backup::full_backup;
-pub(crate) use list::{BackupSummary, list_backups};
 pub use passwd::pass_to_key;
 pub(crate) use restore::full_restore;
 #[cfg(test)]

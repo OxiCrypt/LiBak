@@ -2688,6 +2688,7 @@ dependencies = [
  "serde",
  "slint",
  "slint-build",
+ "tar",
  "tempfile",
  "zeroize",
  "zstd",
