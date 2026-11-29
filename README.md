@@ -25,3 +25,7 @@ that's it.
 ## Configuration
 
 As of currently, .config/libak/theme.conf, %APPDATA%/libak/theme.conf, and Library/Application Support/libak/theme.conf
+
+## Usage
+
+The only thing worth mentioning here is that the restore folder has to be empty, but present.
