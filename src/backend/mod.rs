@@ -23,6 +23,7 @@ mod list;
 mod manifest_store;
 mod passwd;
 mod restore;
+mod salt;
 mod scan;
 mod types;
 #[cfg(test)]
@@ -36,6 +37,7 @@ use manifest_store::read_manifests;
 use manifest_store::write_manifests;
 pub use passwd::pass_to_key;
 pub(crate) use restore::full_restore;
+pub(crate) use salt::{export_salt, import_salt};
 #[cfg(test)]
 use restore::restore;
 #[cfg(test)]

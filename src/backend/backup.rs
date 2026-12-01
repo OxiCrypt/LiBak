@@ -31,6 +31,7 @@ use crate::{
     backend::{
         manifest_store::{dir_checkup, write_manifests},
         pass_to_key,
+        salt::get_or_create_salt,
     },
 };
 use std::{
@@ -199,7 +200,7 @@ pub(crate) fn full_backup(
         .join("libak");
     new_exclude.extend_from_slice(exclude);
     new_exclude.push(&libak_path);
-    let (key, salt) = pass_to_key(passwd, None)?;
+    let key = pass_to_key(passwd, &get_or_create_salt()?)?;
     let manifests = backup(root, &key, &new_exclude, &libak_path.join("chunks"))?;
     let backup_id = random();
     write_manifests(&manifests, backup_id, &key)?;
@@ -215,7 +216,6 @@ pub(crate) fn full_backup(
             .duration_since(UNIX_EPOCH)
             .map_err(|_| /* 1970 was a while back */ InvariantsFailed)?,
         name: name.to_string(),
-        salt,
     };
     let size = postcard::serialize_with_flavor::<BackupMetadata, postcard::ser_flavors::Size, usize>(
         &metadata,

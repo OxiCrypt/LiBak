@@ -8,11 +8,11 @@ use std::{
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 
 use crate::{
-    BackupMetadata,
     Error::{self, InvariantsFailed, NoDataDir},
     backend::{
         manifest_store::{dir_checkup, read_manifests},
         passwd::pass_to_key,
+        salt::{parse_salt, read_salt, salt_path},
         types::{
             Manifest::{self, Directory},
             id_to_name,
@@ -32,11 +32,7 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
         .ok_or(Error::NoDataDir)?
         .join("libak/meta")
         .join(backup_id);
-    let mut meta_file = File::open(meta_dir.join("meta"))?;
-    let mut metadata_vec = Vec::new();
-    meta_file.read_to_end(&mut metadata_vec)?;
-    let metadata = postcard::from_bytes::<BackupMetadata>(&metadata_vec)?;
-    let (key, _) = pass_to_key(passwd, Some(metadata.salt))?;
+    let key = pass_to_key(passwd, &read_salt()?.ok_or(Error::NoSalt)?)?;
     let mut pass_test_file = File::open(meta_dir.join("test"))?;
     let mut pass_test_vec = Vec::new();
     let mut nonce_internal = [0u8; 24];
@@ -111,10 +107,27 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
             .map_err(|_| InvariantsFailed)?,
         &mut File::open(meta_dir.join("test"))?,
     )?;
+    archive.append_file("salt", &mut File::open(salt_path()?)?)?;
     let mut target_file = File::create(target)?;
     Ok(target_file.write_all(&archive.into_inner()?)?)
 }
 pub fn import_backup(tar_path: &Path) -> Result<(), Error> {
+    let mut archive_salt = None;
+    for entry in tar::Archive::new(File::open(tar_path)?).entries()? {
+        let mut entry = entry?;
+        if entry.path()? == Path::new("salt") {
+            if archive_salt.is_some() {
+                return Err(Error::InvalidFile);
+            }
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes)?;
+            archive_salt = Some(parse_salt(&bytes)?);
+        }
+    }
+    let archive_salt = archive_salt.ok_or(Error::InvalidFile)?;
+    if read_salt()?.is_some_and(|ours| ours != archive_salt) {
+        return Err(Error::SaltMismatch);
+    }
     let file = File::open(tar_path)?;
     tar::Archive::new(file).unpack(dirs::data_local_dir().ok_or(NoDataDir)?.join("libak"))?;
     Ok(())

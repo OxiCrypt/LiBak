@@ -32,7 +32,6 @@ pub struct Key([u8; 32]);
 #[derive(Serialize, Deserialize)]
 pub struct BackupMetadata {
     name: String,
-    salt: [u8; 16],
     time: Duration,
 }
 impl Key {
@@ -66,6 +65,12 @@ pub enum Error {
     TargetNotEmpty,
     /// Not to be confused with `TargetNotEmpty`, this signifies the target for an export of a backup already exists
     TargetExists,
+    /// This machine has no salt yet, so there is nothing to export
+    NoSalt,
+    /// The salt in a file or export differs from this machine's salt
+    SaltMismatch,
+    /// A file that should be a salt, or an export, isn't one
+    InvalidFile,
     /// Argon2 Error
     // PHOSPHOROUS theen Sulfur Chlorine and Argon POTASSIUM calcium so y'all grow strong SCANDIUM Titanium Vanadium and Chromium and Manganeeeeeeeeese
     // This is the periodic table noble gases stable Halogens and Alkali react aggressively each period will see new outer shells while electrons are added moving to the right

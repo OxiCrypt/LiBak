@@ -20,10 +20,9 @@
 use super::types::SymlinkType;
 use super::types::{Manifest, id_to_name};
 use crate::{
-    BackupMetadata,
     Error::{self, CryptoError},
     Key,
-    backend::{manifest_store::read_manifests, pass_to_key},
+    backend::{manifest_store::read_manifests, pass_to_key, salt::read_salt},
 };
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::AeadInOut};
 use std::{
@@ -149,11 +148,7 @@ pub(crate) fn full_restore(
         .ok_or(Error::NoDataDir)?
         .join("libak/meta")
         .join(backup_id);
-    let mut meta_file = File::open(meta_dir.join("meta"))?;
-    let mut metadata_vec = Vec::new();
-    meta_file.read_to_end(&mut metadata_vec)?;
-    let metadata = postcard::from_bytes::<BackupMetadata>(&metadata_vec)?;
-    let (key, _) = pass_to_key(passwd, Some(metadata.salt))?;
+    let key = pass_to_key(passwd, &read_salt()?.ok_or(Error::NoSalt)?)?;
     let mut pass_test_file = File::open(meta_dir.join("test"))?;
     let mut pass_test_vec = Vec::new();
     let mut nonce_internal = [0u8; 24];

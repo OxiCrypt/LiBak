@@ -19,7 +19,8 @@
 use crate::{
     AppWindow, BackupItem, Error,
     backend::{
-        BackupSummary, export_backup, full_backup, full_restore, import_backup, list_backups,
+        BackupSummary, export_backup, export_salt, full_backup, full_restore, import_backup,
+        import_salt, list_backups,
     },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -84,6 +85,9 @@ fn describe(e: &Error) -> String {
         Error::TargetNotEmpty => "The restore folder must be empty.".into(),
         Error::NonExistent => "That file or folder doesn't exist.".into(),
         Error::NoDataDir => "Couldn't find a place to store backups on this system.".into(),
+        Error::NoSalt => "This machine has no salt yet. Make a backup first, or import the salt from your other machine.".into(),
+        Error::SaltMismatch => "This salt doesn't match the one already used on this machine, and the two can't be mixed.".into(),
+        Error::InvalidFile => "That isn't a valid LiBak file.".into(),
         Error::Io(io) => format!("File error: {io}"),
         Error::Argon2(_) => "Couldn't derive a key from the password.".into(),
         Error::Postcard(_)
@@ -182,6 +186,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 "target" => ui.get_target_path(),
                 "export" => ui.get_export_path(),
                 "import" => ui.get_import_path(),
+                "salt-export" => ui.get_salt_export_path(),
+                "salt-import" => ui.get_salt_import_path(),
                 _ => ui.get_source_path(),
             }
             .as_str());
@@ -195,7 +201,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 }
                 let picked = match which.as_str() {
                     "export" => dialog.set_file_name("backup.tar").save_file().await,
-                    "import" => dialog.pick_file().await,
+                    "import" | "salt-import" => dialog.pick_file().await,
+                    "salt-export" => dialog.set_file_name("libak-salt").save_file().await,
                     _ => dialog.pick_folder().await,
                 };
                 let Some(picked) = picked else {
@@ -208,6 +215,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     "target" => ui.set_target_path(path.into()),
                     "export" => ui.set_export_path(path.into()),
                     "import" => ui.set_import_path(path.into()),
+                    "salt-export" => ui.set_salt_export_path(path.into()),
+                    "salt-import" => ui.set_salt_import_path(path.into()),
                     _ => ui.invoke_add_exclusion(path.into()),
                 }
             });
@@ -358,6 +367,52 @@ pub fn run() -> Result<(), slint::PlatformError> {
                             refresh(&ui);
                             show_message(&ui, "Import finished.", false);
                         }
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_start_export_salt({
+        let weak = ui.as_weak();
+        move |path| {
+            let Some(ui) = weak.upgrade() else { return };
+            let path = expand_path(path.as_str());
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = export_salt(&path);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(()) => show_message(&ui, "Salt exported.", false),
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_start_import_salt({
+        let weak = ui.as_weak();
+        move |path| {
+            let Some(ui) = weak.upgrade() else { return };
+            let path = expand_path(path.as_str());
+            if !path.is_file() {
+                show_message(&ui, "That file doesn't exist.", true);
+                return;
+            }
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = import_salt(&path);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(()) => show_message(&ui, "Salt imported.", false),
                         Err(e) => show_message(&ui, describe(&e), true),
                     }
                 });

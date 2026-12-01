@@ -279,6 +279,12 @@ export component AppWindow inherits Window {
     callback start-export(int, string, string);
     callback start-import(string);
 
+    // Salt page
+    in-out property <string> salt-export-path;
+    in-out property <string> salt-import-path;
+    callback start-export-salt(string);
+    callback start-import-salt(string);
+
     VerticalLayout {
         // Title and tabs
         Rectangle {
@@ -308,6 +314,11 @@ export component AppWindow inherits Window {
                     text: "Export / Import";
                     active: root.page == 2;
                     clicked => { root.page = 2; }
+                }
+                Tab {
+                    text: "Salt";
+                    active: root.page == 3;
+                    clicked => { root.page = 3; }
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
@@ -403,10 +414,22 @@ export component AppWindow inherits Window {
                     password: true;
                     placeholder: "Password";
                     enabled: !root.busy;
+                }
+                Label { text: "Repeat password"; }
+                backup-pw2 := Field {
+                    password: true;
+                    placeholder: "Repeat password";
+                    enabled: !root.busy;
                     accepted => {
-                        root.start-backup(source.text, name.text, self.text);
-                        self.text = "";
+                        if (source.text != "" && backup-pw.text != "" && backup-pw.text == self.text) {
+                            root.start-backup(source.text, name.text, backup-pw.text);
+                            backup-pw.text = "";
+                            self.text = "";
+                        }
                     }
+                }
+                if backup-pw2.text != "" && backup-pw.text != backup-pw2.text: Hint {
+                    text: "The passwords don't match. A backup can't be opened without its exact password, so please double check.";
                 }
                 Rectangle { height: 8px; }
                 HorizontalLayout {
@@ -414,10 +437,12 @@ export component AppWindow inherits Window {
                     Btn {
                         text: "Back up now";
                         primary: true;
-                        enabled: !root.busy && source.text != "" && backup-pw.text != "";
+                        enabled: !root.busy && source.text != "" && backup-pw.text != ""
+                            && backup-pw.text == backup-pw2.text;
                         clicked => {
                             root.start-backup(source.text, name.text, backup-pw.text);
                             backup-pw.text = "";
+                            backup-pw2.text = "";
                         }
                     }
                 }
@@ -557,6 +582,63 @@ export component AppWindow inherits Window {
                         primary: true;
                         enabled: !root.busy && import-field.text != "";
                         clicked => { root.start-import(import-field.text); }
+                    }
+                }
+            }
+
+            if root.page == 3: VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                alignment: start;
+
+                Hint {
+                    text: "If you have previously used LiBak, please export the salt from the other machine and import it here. Do this before making your first backup, otherwise backups from the other machine can't be imported.";
+                }
+                Rectangle { height: 6px; }
+                Label { text: "Export this machine's salt"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    salt-export-field := Field {
+                        text <=> root.salt-export-path;
+                        placeholder: "/home/you/libak-salt";
+                        enabled: !root.busy;
+                        horizontal-stretch: 1;
+                        accepted => { root.start-export-salt(self.text); }
+                    }
+                    if root.can-browse: Btn {
+                        text: "Browse…";
+                        enabled: !root.busy;
+                        clicked => { root.browse("salt-export"); }
+                    }
+                    Btn {
+                        text: "Export salt";
+                        primary: true;
+                        enabled: !root.busy && salt-export-field.text != "";
+                        clicked => { root.start-export-salt(salt-export-field.text); }
+                    }
+                }
+
+                Rectangle { height: 6px; }
+                Label { text: "Import a salt from another machine"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    salt-import-field := Field {
+                        text <=> root.salt-import-path;
+                        placeholder: "/home/you/libak-salt";
+                        enabled: !root.busy;
+                        horizontal-stretch: 1;
+                        accepted => { root.start-import-salt(self.text); }
+                    }
+                    if root.can-browse: Btn {
+                        text: "Browse…";
+                        enabled: !root.busy;
+                        clicked => { root.browse("salt-import"); }
+                    }
+                    Btn {
+                        text: "Import salt";
+                        primary: true;
+                        enabled: !root.busy && salt-import-field.text != "";
+                        clicked => { root.start-import-salt(salt-import-field.text); }
                     }
                 }
             }
