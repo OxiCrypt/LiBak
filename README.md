@@ -1,4 +1,12 @@
-# LiBak
+<p align="center">
+  <img src="assets/logo-dark-background.svg" alt="LiBak logo" width="200">
+</p>
+
+<h1 align="center">LiBak</h1>
+
+<p align="center">
+  <a href="https://github.com/rvsfirecreeper/LiBak/actions/workflows/ci.yml"><img src="https://github.com/rvsfirecreeper/LiBak/actions/workflows/ci.yml/badge.svg" alt="Rust CI"></a>
+</p>
 
 LiBak is a simple supporting encrypted backup tool.
 
