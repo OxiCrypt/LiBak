@@ -65,9 +65,11 @@ pub enum Error {
     TargetNotEmpty,
     /// Not to be confused with `TargetNotEmpty`, this signifies the target for an export of a backup already exists
     TargetExists,
-    /// This machine has no salt yet, so there is nothing to export
+    /// This machine has no salt and is useless
+    // Consider reacting an acid and a base to introduce salt
     NoSalt,
     /// The salt in a file or export differs from this machine's salt
+    // Consider using standard common acid and base, like NaOH and HCl instead of exotic ones
     SaltMismatch,
     /// A file that should be a salt, or an export, isn't one
     InvalidFile,
