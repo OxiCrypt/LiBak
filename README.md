@@ -14,6 +14,7 @@ How it works:
 * FastCDC, killing two birds with one stone as chunks create easy deduplication and prevent whole files being re-encrypted
 * zstd compression
 * Slint(the Claude UI in question)
+* The logo is made by a human: designed and drawn by hand in a vector editor, no AI image generation
 
 ## Installation
 
