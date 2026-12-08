@@ -289,17 +289,18 @@ export component AppWindow inherits Window {
     VerticalLayout {
         // Title and tabs
         Rectangle {
-            height: 52px;
+            height: 56px;
             HorizontalLayout {
                 padding-left: 20px;
+                padding-top: 10px;
+                padding-bottom: 10px;
                 padding-right: 20px;
                 spacing: 28px;
-                Text {
-                    text: "LiBak";
-                    color: Theme.text;
-                    font-size: 18px;
-                    font-weight: 700;
-                    vertical-alignment: center;
+                Image {
+                    source: @image-url("../assets/banner-dark.svg");
+                    width: 144px;
+                    height: 36px;
+                    image-fit: fill;
                 }
                 Tab {
                     text: "Back up";
