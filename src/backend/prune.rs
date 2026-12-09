@@ -1,7 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// LiBak, a simple encrypted backup tool.
+// Copyright (C) 2026 Raj Singh
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 use std::collections::HashSet;
 use std::fs::{self, remove_dir_all};
 use std::io::Read;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 use std::{fs::File, fs::read_dir, time};
 
 use chacha20poly1305::{AeadInOut, KeyInit, XNonce};
@@ -30,26 +48,23 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
         let mut metadata = Vec::new();
         meta_file.read_to_end(&mut metadata)?;
         let metadata = postcard::from_bytes::<BackupMetadata>(&metadata)?;
-        match (UNIX_EPOCH + metadata.time).duration_since(since) {
-            Ok(_) => {
-                backup_ids_live.push(
-                    metadata_folder
-                        .path()
-                        .file_name()
-                        .ok_or(InvariantsFailed)?
-                        .to_os_string(),
-                );
-            }
-            Err(_) => {
-                backup_ids_to_prune.push(
-                    metadata_folder
-                        .path()
-                        .file_name()
-                        .ok_or(InvariantsFailed)?
-                        .to_os_string(),
-                );
-                fs::remove_dir_all(metadata_folder.path())?;
-            }
+        if (UNIX_EPOCH + metadata.time).duration_since(since).is_ok() {
+            backup_ids_live.push(
+                metadata_folder
+                    .path()
+                    .file_name()
+                    .ok_or(InvariantsFailed)?
+                    .to_os_string(),
+            );
+        } else {
+            backup_ids_to_prune.push(
+                metadata_folder
+                    .path()
+                    .file_name()
+                    .ok_or(InvariantsFailed)?
+                    .to_os_string(),
+            );
+            fs::remove_dir_all(metadata_folder.path())?;
         }
     }
     let mut chunks_to_remove = HashSet::new();
