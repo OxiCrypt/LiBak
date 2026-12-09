@@ -286,6 +286,11 @@ export component AppWindow inherits Window {
     callback start-export-salt(string);
     callback start-import-salt(string);
 
+    // Prune page: days to keep, password
+    callback start-prune(string, string);
+    // Deleting is permanent, so the button needs a second click.
+    property <bool> confirming-prune;
+
     VerticalLayout {
         // Title and tabs
         Rectangle {
@@ -321,6 +326,14 @@ export component AppWindow inherits Window {
                     text: "Salt";
                     active: root.page == 3;
                     clicked => { root.page = 3; }
+                }
+                Tab {
+                    text: "Prune";
+                    active: root.page == 4;
+                    clicked => {
+                        root.page = 4;
+                        root.confirming-prune = false;
+                    }
                 }
                 Rectangle { horizontal-stretch: 1; }
             }
@@ -641,6 +654,52 @@ export component AppWindow inherits Window {
                         primary: true;
                         enabled: !root.busy && salt-import-field.text != "";
                         clicked => { root.start-import-salt(salt-import-field.text); }
+                    }
+                }
+            }
+
+            if root.page == 4: VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                alignment: start;
+
+                Hint {
+                    text: "Permanently deletes every backup older than the number of days below, and the stored data only those backups were using. Data shared with newer backups is kept. This can't be undone.";
+                }
+                Rectangle { height: 6px; }
+                Label { text: "Delete backups older than (days)"; }
+                prune-days := Field {
+                    placeholder: "30";
+                    enabled: !root.busy;
+                    changed text => { root.confirming-prune = false; }
+                }
+                Label { text: "Password"; }
+                prune-pw := Field {
+                    password: true;
+                    placeholder: "Password";
+                    enabled: !root.busy;
+                }
+                Rectangle { height: 8px; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Btn {
+                        text: root.confirming-prune ? "Yes, delete them" : "Delete old backups";
+                        primary: true;
+                        enabled: !root.busy && prune-days.text != "" && prune-pw.text != "";
+                        clicked => {
+                            if (root.confirming-prune) {
+                                root.confirming-prune = false;
+                                root.start-prune(prune-days.text, prune-pw.text);
+                                prune-pw.text = "";
+                            } else {
+                                root.confirming-prune = true;
+                            }
+                        }
+                    }
+                    if root.confirming-prune: Btn {
+                        text: "Cancel";
+                        clicked => { root.confirming-prune = false; }
                     }
                 }
             }

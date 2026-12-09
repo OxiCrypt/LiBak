@@ -20,7 +20,7 @@ use crate::{
     AppWindow, BackupItem, Error,
     backend::{
         BackupSummary, export_backup, export_salt, full_backup, full_restore, import_backup,
-        import_salt, list_backups,
+        import_salt, list_backups, prune_backups_since,
     },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -30,6 +30,7 @@ use std::{
     path::{Component, Path, PathBuf},
     rc::Rc,
     thread,
+    time::{Duration, SystemTime},
 };
 use zeroize::Zeroizing;
 
@@ -88,6 +89,9 @@ fn describe(e: &Error) -> String {
         Error::NoSalt => "This machine has no salt yet. Make a backup first, or import the salt from your other machine.".into(),
         Error::SaltMismatch => "This salt doesn't match the one already used on this machine, and the two can't be mixed.".into(),
         Error::InvalidFile => "That isn't a valid LiBak file.".into(),
+        Error::TimeIsBroken => {
+            "Your computer's clock looks wrong (a backup is dated in the future).".into()
+        }
         Error::Io(io) => format!("File error: {io}"),
         Error::Argon2(_) => "Couldn't derive a key from the password.".into(),
         Error::Postcard(_)
@@ -413,6 +417,42 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     ui.set_busy(false);
                     match result {
                         Ok(()) => show_message(&ui, "Salt imported.", false),
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_start_prune({
+        let weak = ui.as_weak();
+        move |days, password| {
+            let Some(ui) = weak.upgrade() else { return };
+            let password = Zeroizing::new(password.to_string());
+            let cutoff = days
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|d| *d >= 1)
+                .and_then(|d| d.checked_mul(86_400))
+                .and_then(|secs| SystemTime::now().checked_sub(Duration::from_secs(secs)));
+            let Some(cutoff) = cutoff else {
+                show_message(&ui, "Enter a whole number of days, 1 or more.", true);
+                return;
+            };
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = prune_backups_since(cutoff, &password);
+                drop(password);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(()) => {
+                            refresh(&ui);
+                            show_message(&ui, "Old backups deleted.", false);
+                        }
                         Err(e) => show_message(&ui, describe(&e), true),
                     }
                 });

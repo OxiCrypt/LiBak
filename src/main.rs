@@ -77,6 +77,14 @@ pub enum Error {
     // PHOSPHOROUS theen Sulfur Chlorine and Argon POTASSIUM calcium so y'all grow strong SCANDIUM Titanium Vanadium and Chromium and Manganeeeeeeeeese
     // This is the periodic table noble gases stable Halogens and Alkali react aggressively each period will see new outer shells while electrons are added moving to the right
     Argon2(argon2::Error),
+    // Where did it all go? Your dreams? What happened to being an astronaut or YouTuber? Why are you here, lurking in the repository of a young'un
+    // The years pass in days, and the days pass in weeks.
+    // Eventually, it will all slip away.
+    // Is that okay?
+    // I don't know.
+    // but I'm leaning yes
+    // Please play outer wilds.
+    TimeIsBroken,
 }
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {

@@ -22,6 +22,7 @@ mod chunking;
 mod list;
 mod manifest_store;
 mod passwd;
+mod prune;
 mod restore;
 mod salt;
 mod scan;
@@ -36,10 +37,11 @@ use manifest_store::read_manifests;
 #[cfg(test)]
 use manifest_store::write_manifests;
 pub use passwd::pass_to_key;
+pub(crate) use prune::prune_backups_since;
 pub(crate) use restore::full_restore;
-pub(crate) use salt::{export_salt, import_salt};
 #[cfg(test)]
 use restore::restore;
+pub(crate) use salt::{export_salt, import_salt};
 #[cfg(test)]
 mod tests;
 static PASS_TEST_CONTENTS: &[u8; 58] =
