@@ -197,7 +197,8 @@ pub(crate) fn full_backup(
     dir_checkup()?;
     let mut new_exclude = Vec::new();
     new_exclude.extend_from_slice(exclude);
-    new_exclude.push(&libak_path()?);
+    let libak_path_copy = libak_path()?;
+    new_exclude.push(&libak_path_copy);
     let key = pass_to_key(passwd, &get_or_create_salt()?)?;
     let manifests = backup(root, &key, &new_exclude, &libak_path()?.join("chunks"))?;
     let backup_id = random();
