@@ -19,10 +19,12 @@
 //! Round trip tests for backup, restore and the manifest store.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     str::FromStr,
+    sync::{Mutex, PoisonError},
 };
 
 use rand::random;
@@ -30,7 +32,7 @@ use rand::random;
 use std::{collections::HashSet, ffi::OsStr};
 
 use super::{
-    backup, read_manifests, restore,
+    backup, full_backup, full_restore, read_manifests, restore,
     types::{Manifest, SymlinkType, id_to_name},
     write_manifests,
 };
@@ -169,6 +171,10 @@ fn round_trip() {
     };
 }
 
+/// Tests that change `XDG_DATA_HOME` hold this, because the environment is shared by
+/// every test thread.
+static ENV_LOCK: Mutex<()> = Mutex::new(());
+
 fn same_manifest(a: &Manifest, b: &Manifest) -> bool {
     match (a, b) {
         (
@@ -212,8 +218,9 @@ fn same_manifest(a: &Manifest, b: &Manifest) -> bool {
 #[cfg(target_os = "linux")]
 #[test]
 fn manifest_round_trip() {
+    let _env = ENV_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let data_home = tempfile::tempdir().unwrap();
-    // SAFETY: this is the only test that touches the environment.
+    // SAFETY: ENV_LOCK keeps the other environment-touching test out.
     unsafe { std::env::set_var("XDG_DATA_HOME", data_home.path()) };
 
     let key = crate::Key(random());
@@ -260,4 +267,119 @@ fn manifest_round_trip() {
     bytes[0] ^= 0xff;
     fs::write(&victim, bytes).unwrap();
     assert!(read_manifests(OsStr::new(&hex_id), &key).is_err());
+}
+
+/// What one thing in a folder is. File contents are hashed so a failure doesn't
+/// print megabytes.
+#[derive(Debug, PartialEq)]
+enum Entry {
+    Dir,
+    File([u8; 32]),
+    Link(PathBuf),
+}
+
+/// Everything under `root`, keyed by path relative to it. Symlinks are not followed.
+fn snapshot(root: &Path) -> BTreeMap<PathBuf, Entry> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let rel = path.strip_prefix(root).unwrap().to_owned();
+            let kind = fs::symlink_metadata(&path).unwrap().file_type();
+            if kind.is_symlink() {
+                out.insert(rel, Entry::Link(fs::read_link(&path).unwrap()));
+            } else if kind.is_dir() {
+                out.insert(rel, Entry::Dir);
+                walk(root, &path, out);
+            } else {
+                let hash = blake3::hash(&fs::read(&path).unwrap());
+                out.insert(rel, Entry::File(hash.into()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// The real thing, the way the GUI calls it: `full_backup` and `full_restore` with the
+/// store redirected into a temp dir. Linux only, because that's where `dirs` follows
+/// `XDG_DATA_HOME`.
+#[cfg(target_os = "linux")]
+#[test]
+fn full_round_trip() {
+    let _env = ENV_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let data_home = tempfile::tempdir().unwrap();
+    // SAFETY: ENV_LOCK keeps the other environment-touching test out.
+    unsafe { std::env::set_var("XDG_DATA_HOME", data_home.path()) };
+
+    let source = tempfile::tempdir().unwrap();
+    let src = source.path();
+    fs::create_dir_all(src.join("docs/deep/deeper")).unwrap();
+    fs::create_dir(src.join("empty_dir")).unwrap();
+    fs::create_dir_all(src.join("cache/inner")).unwrap();
+    fs::write(src.join("hello.txt"), b"hello there").unwrap();
+    fs::write(src.join("empty_file"), b"").unwrap();
+    fs::write(src.join("docs/notes.txt"), b"general kenobi").unwrap();
+    fs::write(src.join("docs/deep/deeper/bottom.txt"), b"you reached the bottom").unwrap();
+    // Several chunks (512 KiB minimum), and a copy that should dedup against it.
+    let big: Vec<u8> = (0..3 * 1024 * 1024).map(|_| random::<u8>()).collect();
+    fs::write(src.join("big.bin"), &big).unwrap();
+    fs::write(src.join("docs/big_copy.bin"), &big).unwrap();
+    // To be excluded: one by relative path, one by absolute path, and a whole folder.
+    fs::write(src.join("skip_me.txt"), b"secret").unwrap();
+    fs::write(src.join("docs/draft.txt"), b"also secret").unwrap();
+    fs::write(src.join("cache/inner/junk"), b"junk").unwrap();
+    // Symlinks: relative to a file, relative to a folder, absolute, and a dangling one.
+    std::os::unix::fs::symlink("hello.txt", src.join("link_to_file")).unwrap();
+    std::os::unix::fs::symlink("deep/deeper", src.join("docs/link_to_dir")).unwrap();
+    std::os::unix::fs::symlink(src.join("hello.txt"), src.join("absolute_link")).unwrap();
+    std::os::unix::fs::symlink("does_not_exist", src.join("dangling_link")).unwrap();
+
+    let excluded_rel = PathBuf::from("skip_me.txt");
+    let excluded_abs = src.join("docs/draft.txt");
+    let excluded_dir = PathBuf::from("cache");
+    let backup_id = full_backup(
+        "correct horse battery staple",
+        src,
+        "test backup",
+        &[&excluded_rel, &excluded_abs, &excluded_dir],
+    )
+    .unwrap();
+
+    let target = tempfile::tempdir().unwrap();
+    let hex_id = id_to_name(&backup_id);
+    full_restore(
+        "correct horse battery staple",
+        OsStr::new(&hex_id),
+        target.path(),
+    )
+    .unwrap();
+    let dst = target.path();
+
+    // 1. Excluded things are not there.
+    assert!(!fs::exists(dst.join("skip_me.txt")).unwrap());
+    assert!(!fs::exists(dst.join("docs/draft.txt")).unwrap());
+    assert!(!fs::exists(dst.join("cache")).unwrap());
+
+    // 2 to 5. Directories, file paths, file contents and symlink targets all match
+    // the source, once the excluded things are taken out of it.
+    let mut expected = snapshot(src);
+    expected.retain(|path, _| {
+        path != &excluded_rel && path != Path::new("docs/draft.txt") && !path.starts_with("cache")
+    });
+    let restored = snapshot(dst);
+    assert_eq!(restored, expected);
+
+    // The comparison above is only worth something if it saw what we think it saw.
+    assert_eq!(restored[Path::new("docs/deep")], Entry::Dir);
+    assert_eq!(restored[Path::new("empty_dir")], Entry::Dir);
+    assert_eq!(
+        restored[Path::new("link_to_file")],
+        Entry::Link(PathBuf::from("hello.txt"))
+    );
+    assert_eq!(
+        restored[Path::new("absolute_link")],
+        Entry::Link(src.join("hello.txt"))
+    );
+    assert_eq!(fs::read(dst.join("big.bin")).unwrap(), big);
 }
