@@ -19,7 +19,7 @@
 use argon2::Params;
 
 use crate::Key;
-const V1_MEM_COST: u32 = 32768;
+const V1_MEM_COST: u32 = 1024 * 256;
 const V1_PAR_COST: u32 = 1;
 const V1_ITER_COST: u32 = 2;
 pub fn pass_to_key(pass: &str, salt: &[u8; 16]) -> Result<Key, crate::Error> {
