@@ -80,21 +80,19 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
             let backup = manifest_path()?.join(backup_dir);
             for manifest_file in read_dir(backup)? {
                 let manifest_file = manifest_file?;
-                let manifest_id = blake3::keyed_hash(
-                    &key.0,
+                let manifest_id = name_to_id(
                     manifest_file
                         .path()
                         .file_name()
-                        .ok_or(Error::InvariantsFailed)?
-                        .to_os_string()
-                        .as_encoded_bytes(),
-                );
+                        .ok_or(Error::InvariantsFailed)?,
+                )
+                .ok_or(Error::InvalidHash)?;
                 let mut manifest_vec = Vec::new();
                 let mut manifest_file = File::open(manifest_file.path())?;
                 let cipher =
                     chacha20poly1305::XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
                 let mut aad = Vec::new();
-                aad.extend_from_slice(manifest_id.as_bytes());
+                aad.extend_from_slice(&manifest_id);
                 aad.extend_from_slice(&name_to_id(backup_dir).ok_or(Error::InvariantsFailed)?);
                 let mut index_bytes = [0u8; 8];
                 manifest_file.read_exact(&mut index_bytes)?;
