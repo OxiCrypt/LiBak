@@ -17,15 +17,19 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use super::types::{Manifest, id_to_name};
-use crate::{BackupId, Error, Key, backend::types::name_to_id};
+use crate::{
+    BackupId, Error, Key,
+    backend::{
+        common::{chunk_path, manifest_path, meta_path},
+        types::name_to_id,
+    },
+};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::AeadInOut};
 use rand::random;
 use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{Read, Write},
-    path::PathBuf,
-    str::FromStr,
 };
 use zeroize::Zeroizing;
 pub(super) fn write_manifests(
@@ -35,10 +39,7 @@ pub(super) fn write_manifests(
 ) -> Result<(), Error> {
     dir_checkup()?;
     let bak_id_hex = id_to_name(&backup_id);
-    let manifest_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join(PathBuf::from_str("libak/manifests").expect("Infallible"))
-        .join(bak_id_hex);
+    let manifest_dir = manifest_path()?.join(bak_id_hex);
     fs::create_dir(&manifest_dir)?;
     for (i, manifest) in manifests.iter().enumerate() {
         let id = *blake3::keyed_hash(
@@ -80,10 +81,7 @@ pub(super) fn write_manifests(
     Ok(())
 }
 pub(super) fn read_manifests(backup_id: &OsStr, key: &Key) -> Result<Vec<Manifest>, Error> {
-    let manifest_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join(PathBuf::from_str("libak/manifests").expect("Infallible"))
-        .join(backup_id);
+    let manifest_dir = manifest_path()?.join(backup_id);
     let mut manifests_indexed = Vec::new();
     for manifest in fs::read_dir(manifest_dir)? {
         let manifest = manifest?;
@@ -115,23 +113,14 @@ pub(super) fn read_manifests(backup_id: &OsStr, key: &Key) -> Result<Vec<Manifes
     Ok(manifests)
 }
 pub(super) fn dir_checkup() -> Result<(), Error> {
-    let manifest_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join(PathBuf::from_str("libak/manifests").expect("Infallible"));
-    if !fs::exists(&manifest_dir)? {
-        fs::create_dir_all(manifest_dir)?;
+    if !fs::exists(&manifest_path()?)? {
+        fs::create_dir_all(manifest_path()?)?;
     }
-    let chunk_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join(PathBuf::from_str("libak/chunks").expect("Infallible"));
-    if !fs::exists(&chunk_dir)? {
-        fs::create_dir_all(chunk_dir)?;
+    if !fs::exists(&chunk_path()?)? {
+        fs::create_dir_all(chunk_path()?)?;
     }
-    let meta_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join(PathBuf::from_str("libak/meta").expect("Infallible"));
-    if !fs::exists(&meta_dir)? {
-        fs::create_dir_all(meta_dir)?;
+    if !fs::exists(&meta_path()?)? {
+        fs::create_dir_all(meta_path()?)?;
     }
     Ok(())
 }

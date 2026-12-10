@@ -29,7 +29,7 @@ use crate::{
     Error::{self, InvariantsFailed},
     Key,
     backend::{
-        common::libak_path,
+        common::{chunk_path, libak_path, meta_path},
         manifest_store::{dir_checkup, write_manifests},
         pass_to_key,
         salt::get_or_create_salt,
@@ -200,16 +200,11 @@ pub(crate) fn full_backup(
     let libak_path_copy = libak_path()?;
     new_exclude.push(&libak_path_copy);
     let key = pass_to_key(passwd, &get_or_create_salt()?)?;
-    let manifests = backup(root, &key, &new_exclude, &libak_path()?.join("chunks"))?;
+    let manifests = backup(root, &key, &new_exclude, &chunk_path()?)?;
     let backup_id = random();
     write_manifests(&manifests, backup_id, &key)?;
-    fs::create_dir(libak_path()?.join("meta").join(id_to_name(&backup_id)))?;
-    let mut meta_file = File::create(
-        libak_path()?
-            .join("meta")
-            .join(id_to_name(&backup_id))
-            .join("meta"),
-    )?;
+    fs::create_dir(meta_path()?.join(id_to_name(&backup_id)))?;
+    let mut meta_file = File::create(meta_path()?.join(id_to_name(&backup_id)).join("meta"))?;
     let metadata = BackupMetadata {
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -225,7 +220,7 @@ pub(crate) fn full_backup(
     postcard::to_slice(&metadata, data.as_mut_slice())?;
     meta_file.write_all(&data)?;
     let mut passwd_check_file = File::create(
-        crate::backend::common::meta_path()?
+        meta_path()?
             .join(id_to_name(&backup_id))
             .join("test"),
     )?;

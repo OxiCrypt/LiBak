@@ -16,7 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::{BackupMetadata, Error};
+use crate::{BackupMetadata, Error, backend::common::meta_path};
 use std::{ffi::OsString, fs};
 
 /// One entry in the backup list. `id` is the hex directory name, which is exactly
@@ -29,14 +29,11 @@ pub(crate) struct BackupSummary {
 /// Reads the (unauthenticated) metadata of every backup, newest first.
 /// Backups whose metadata can't be read are skipped instead of failing the whole list.
 pub(crate) fn list_backups() -> Result<Vec<BackupSummary>, Error> {
-    let meta_dir = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak/meta");
-    if !fs::exists(&meta_dir)? {
+    if !fs::exists(&meta_path()?)? {
         return Ok(Vec::new());
     }
     let mut backups = Vec::new();
-    for entry in fs::read_dir(meta_dir)? {
+    for entry in fs::read_dir(meta_path()?)? {
         let entry = entry?;
         let Ok(bytes) = fs::read(entry.path().join("meta")) else {
             continue;

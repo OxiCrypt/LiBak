@@ -25,6 +25,7 @@ use std::{fs::File, fs::read_dir, time};
 use chacha20poly1305::{AeadInOut, KeyInit, XNonce};
 
 use crate::Error::InvariantsFailed;
+use crate::backend::common::{chunk_path, manifest_path, meta_path};
 use crate::backend::salt::read_salt;
 use crate::backend::types::{Manifest, id_to_name, name_to_id};
 use crate::{BackupMetadata, Error};
@@ -37,12 +38,9 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
             None => return Ok(()),
         },
     )?;
-    let libak_path = dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak");
     let mut backup_ids_to_prune = Vec::new();
     let mut backup_ids_live = Vec::new();
-    for metadata_folder in read_dir(libak_path.join("meta"))? {
+    for metadata_folder in read_dir(meta_path()?)? {
         let metadata_folder = metadata_folder?;
         let mut meta_file = File::open(metadata_folder.path().join("meta"))?;
         let mut metadata = Vec::new();
@@ -69,7 +67,7 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
     }
     let mut chunks_to_remove = HashSet::new();
     for backup_dir in backup_ids_to_prune {
-        let backup = libak_path.join("manifests").join(&backup_dir);
+        let backup = manifest_path()?.join(&backup_dir);
         for manifest_file in read_dir(backup)? {
             let manifest_file = manifest_file?;
             let manifest_id = blake3::keyed_hash(
@@ -115,10 +113,10 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
                 }
             }
         }
-        remove_dir_all(libak_path.join("manifests").join(&backup_dir))?;
+        remove_dir_all(manifest_path()?.join(&backup_dir))?;
     }
     for backup_dir in backup_ids_live {
-        let backup = libak_path.join("manifests").join(&backup_dir);
+        let backup = manifest_path()?.join(&backup_dir);
         for manifest_file in read_dir(backup)? {
             let manifest_file = manifest_file?;
             let manifest_id = blake3::keyed_hash(
@@ -166,7 +164,7 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
         }
     }
     for chunk in chunks_to_remove {
-        fs::remove_file(libak_path.join("chunks").join(id_to_name(&chunk)))?;
+        fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
     }
     Ok(())
 }

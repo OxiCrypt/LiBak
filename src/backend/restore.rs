@@ -22,7 +22,12 @@ use super::types::{Manifest, id_to_name};
 use crate::{
     Error::{self, CryptoError},
     Key,
-    backend::{manifest_store::read_manifests, pass_to_key, salt::read_salt},
+    backend::{
+        common::{chunk_path, meta_path},
+        manifest_store::read_manifests,
+        pass_to_key,
+        salt::read_salt,
+    },
 };
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::AeadInOut};
 use std::{
@@ -144,10 +149,7 @@ pub(crate) fn full_restore(
     if read_dir(target_dir)?.next().is_some() {
         return Err(Error::TargetNotEmpty);
     }
-    let meta_dir = &dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak/meta")
-        .join(backup_id);
+    let meta_dir = &meta_path()?.join(backup_id);
     let key = pass_to_key(passwd, &read_salt()?.ok_or(Error::NoSalt)?)?;
     let mut pass_test_file = File::open(meta_dir.join("test"))?;
     let mut pass_test_vec = Vec::new();
@@ -162,9 +164,7 @@ pub(crate) fn full_restore(
     let manifests = read_manifests(backup_id, &key)?;
     restore(
         &manifests,
-        &dirs::data_local_dir()
-            .ok_or(Error::NoDataDir)?
-            .join(PathBuf::from_str("libak/chunks").expect("Infallible")),
+        &chunk_path()?,
         target_dir,
         &key,
     )

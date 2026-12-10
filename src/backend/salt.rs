@@ -16,6 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use super::common::libak_path;
 use crate::Error;
 use rand::random;
 use std::{
@@ -27,10 +28,7 @@ pub(super) type Salt = [u8; 16];
 
 /// Where the one salt for the whole store lives.
 pub(super) fn salt_path() -> Result<PathBuf, Error> {
-    Ok(dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak")
-        .join("salt"))
+    Ok(libak_path()?.join("salt"))
 }
 
 /// Parses the raw bytes of a salt file. Anything that isn't exactly one salt is rejected.

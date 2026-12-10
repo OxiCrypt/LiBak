@@ -8,8 +8,9 @@ use std::{
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 
 use crate::{
-    Error::{self, InvariantsFailed, NoDataDir},
+    Error::{self, InvariantsFailed},
     backend::{
+        common::{chunk_path, libak_path, manifest_path, meta_path},
         manifest_store::{dir_checkup, read_manifests},
         passwd::pass_to_key,
         salt::{parse_salt, read_salt, salt_path},
@@ -25,15 +26,9 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
     if target.exists() {
         return Err(Error::TargetExists);
     }
-    let libak_path = &dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak");
-    let meta_dir = &dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak/meta")
-        .join(backup_id);
+    let meta_backup_dir = meta_path()?.join(backup_id);
     let key = pass_to_key(passwd, &read_salt()?.ok_or(Error::NoSalt)?)?;
-    let mut pass_test_file = File::open(meta_dir.join("test"))?;
+    let mut pass_test_file = File::open(meta_backup_dir.join("test"))?;
     let mut pass_test_vec = Vec::new();
     let mut nonce_internal = [0u8; 24];
     pass_test_file.read_exact(&mut nonce_internal)?;
@@ -53,59 +48,49 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
                 target: _,
             }
             | Directory { path, content: _ } => {
-                let path = libak_path
-                    .join("manifests")
-                    .join(backup_id)
-                    .join(id_to_name(
-                        blake3::keyed_hash(&key.0, path.as_os_str().as_encoded_bytes()).as_bytes(),
-                    ));
+                let path = manifest_path()?.join(backup_id).join(id_to_name(
+                    blake3::keyed_hash(&key.0, path.as_os_str().as_encoded_bytes()).as_bytes(),
+                ));
                 archive.append_file(
-                    path.strip_prefix(libak_path)
+                    path.strip_prefix(libak_path()?)
                         .map_err(|_| InvariantsFailed)?,
                     &mut File::open(&path)?,
                 )?;
             }
             Manifest::File { path, chunks } => {
                 for chunk in chunks {
-                    let chunk_path = libak_path.join("chunks").join(id_to_name(&chunk));
+                    let chunk_file = chunk_path()?.join(id_to_name(&chunk));
                     archive.append_file(
-                        chunk_path
-                            .strip_prefix(libak_path)
+                        chunk_file
+                            .strip_prefix(libak_path()?)
                             .map_err(|_| InvariantsFailed)?,
-                        &mut File::open(&chunk_path)?,
+                        &mut File::open(&chunk_file)?,
                     )?;
                 }
-                let path = libak_path
-                    .join("manifests")
-                    .join(backup_id)
-                    .join(id_to_name(
-                        blake3::keyed_hash(&key.0, path.as_os_str().as_encoded_bytes()).as_bytes(),
-                    ));
+                let path = manifest_path()?.join(backup_id).join(id_to_name(
+                    blake3::keyed_hash(&key.0, path.as_os_str().as_encoded_bytes()).as_bytes(),
+                ));
                 archive.append_file(
-                    path.strip_prefix(libak_path)
+                    path.strip_prefix(libak_path()?)
                         .map_err(|_| InvariantsFailed)?,
                     &mut File::open(&path)?,
                 )?;
             }
         }
     }
-    let meta_dir = &dirs::data_local_dir()
-        .ok_or(Error::NoDataDir)?
-        .join("libak/meta")
-        .join(backup_id);
     archive.append_file(
-        meta_dir
+        meta_backup_dir
             .join("meta")
-            .strip_prefix(libak_path)
+            .strip_prefix(libak_path()?)
             .map_err(|_| InvariantsFailed)?,
-        &mut File::open(meta_dir.join("meta"))?,
+        &mut File::open(meta_backup_dir.join("meta"))?,
     )?;
     archive.append_file(
-        meta_dir
+        meta_backup_dir
             .join("test")
-            .strip_prefix(libak_path)
+            .strip_prefix(libak_path()?)
             .map_err(|_| InvariantsFailed)?,
-        &mut File::open(meta_dir.join("test"))?,
+        &mut File::open(meta_backup_dir.join("test"))?,
     )?;
     archive.append_file("salt", &mut File::open(salt_path()?)?)?;
     let mut target_file = File::create(target)?;
@@ -129,6 +114,6 @@ pub fn import_backup(tar_path: &Path) -> Result<(), Error> {
         return Err(Error::SaltMismatch);
     }
     let file = File::open(tar_path)?;
-    tar::Archive::new(file).unpack(dirs::data_local_dir().ok_or(NoDataDir)?.join("libak"))?;
+    tar::Archive::new(file).unpack(libak_path()?)?;
     Ok(())
 }
