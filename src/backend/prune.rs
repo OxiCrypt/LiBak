@@ -24,12 +24,11 @@ use std::io::Read;
 use std::time::UNIX_EPOCH;
 use std::{fs::File, fs::read_dir, time};
 
-use chacha20poly1305::{AeadInOut, KeyInit, XNonce};
-
 use crate::Error::InvariantsFailed;
 use crate::backend::common::{chunk_path, manifest_path, meta_path};
+use crate::backend::manifest_store::read_manifests;
 use crate::backend::salt::read_salt;
-use crate::backend::types::{Manifest, id_to_name, name_to_id};
+use crate::backend::types::{Manifest, id_to_name};
 use crate::{BackupMetadata, Error};
 
 /// Deletes every backup made before `since`, and every chunk that only those backups
@@ -77,33 +76,7 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
         } else {
             &backup_ids_live
         } {
-            let backup = manifest_path()?.join(backup_dir);
-            for manifest_file in read_dir(backup)? {
-                let manifest_file = manifest_file?;
-                let manifest_id = name_to_id(
-                    manifest_file
-                        .path()
-                        .file_name()
-                        .ok_or(Error::InvariantsFailed)?,
-                )
-                .ok_or(Error::InvalidHash)?;
-                let mut manifest_vec = Vec::new();
-                let mut manifest_file = File::open(manifest_file.path())?;
-                let cipher =
-                    chacha20poly1305::XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
-                let mut aad = Vec::new();
-                aad.extend_from_slice(&manifest_id);
-                aad.extend_from_slice(&name_to_id(backup_dir).ok_or(Error::InvariantsFailed)?);
-                let mut index_bytes = [0u8; 8];
-                manifest_file.read_exact(&mut index_bytes)?;
-                aad.extend_from_slice(&index_bytes);
-                manifest_file.read_to_end(&mut manifest_vec)?;
-                let nonce: [u8; 24] = manifest_vec[0..24]
-                    .try_into()
-                    .map_err(|_| Error::InvariantsFailed)?;
-                manifest_vec.drain(0..24);
-                cipher.decrypt_in_place(&XNonce::from(nonce), &aad, &mut manifest_vec)?;
-                let manifest = postcard::from_bytes::<Manifest>(&manifest_vec)?;
+            for manifest in read_manifests(backup_dir, &key)? {
                 match manifest {
                     Manifest::Directory {
                         path: _,
