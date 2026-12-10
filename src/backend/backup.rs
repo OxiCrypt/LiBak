@@ -149,6 +149,7 @@ pub(crate) fn full_backup(
     fs::create_dir(meta_path()?.join(id_to_name(&backup_id)))?;
     let mut meta_file = File::create(meta_path()?.join(id_to_name(&backup_id)).join("meta"))?;
     let metadata = BackupMetadata {
+        version: crate::VERSION,
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| /* 1970 was a while back */ InvariantsFailed)?,

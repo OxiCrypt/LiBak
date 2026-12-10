@@ -15,10 +15,10 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 #![warn(clippy::pedantic)]
 // The stupidest clippy lint, mixed in with some of the best.
 #![allow(clippy::too_many_lines)]
+const VERSION: u64 = 0;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ mod theme;
 pub struct Key([u8; 32]);
 #[derive(Serialize, Deserialize)]
 pub struct BackupMetadata {
+    version: u64,
     name: String,
     time: Duration,
 }
