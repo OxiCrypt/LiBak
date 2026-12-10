@@ -16,6 +16,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Making a backup: scan the folder, store the new chunks, write the manifests,
+//! `meta` and `test`.
+
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 use rand::random;
 
@@ -42,6 +45,8 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+/// Adds `path`'s name to its parent folder's manifest. The parent always comes first
+/// in scan order, so if it isn't in `folder_indexes` something is very wrong.
 fn parent_helper(
     path: &Path,
     folder_indexes: &mut HashMap<PathBuf, usize>,
@@ -73,6 +78,8 @@ fn parent_helper(
     }
     Ok(())
 }
+/// Scans `root`, writes every new chunk into `store_dir` and returns the manifests in
+/// scan order. Doesn't write the manifests themselves, `full_backup` does that.
 pub(super) fn backup(
     root: &Path,
     key: &Key,
@@ -131,6 +138,8 @@ pub(super) fn backup(
     }
     Ok(manifests)
 }
+/// A whole backup: key from the password, chunks, manifests, `meta` and `test`.
+/// The store folder itself is always excluded.
 pub(crate) fn full_backup(
     passwd: &str,
     root: &Path,

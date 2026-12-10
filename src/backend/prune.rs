@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Deleting old backups and the chunks only they used.
+
 use std::collections::HashSet;
 use std::fs::{self, remove_dir_all};
 use std::io::Read;
@@ -30,6 +32,9 @@ use crate::backend::salt::read_salt;
 use crate::backend::types::{Manifest, id_to_name, name_to_id};
 use crate::{BackupMetadata, Error};
 
+/// Deletes every backup made before `since`, and every chunk that only those backups
+/// used. Every kept backup gets decrypted to find the chunks still in use, so they all
+/// need the same password. Does nothing if there's no salt.
 pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Error> {
     let key = crate::backend::pass_to_key(
         pass,

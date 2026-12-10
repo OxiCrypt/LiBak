@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Round trip tests for backup, restore and the manifest store.
+
 use std::{
     fs::{self, File},
     io::{Read, Write},

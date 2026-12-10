@@ -1,3 +1,5 @@
+//! Exporting one backup to a `.tar` and importing one back.
+
 use std::{
     ffi::OsStr,
     fs::File,
@@ -21,6 +23,9 @@ use crate::{
     },
 };
 
+/// Checks the password, then writes one backup (its manifests, every chunk it uses,
+/// `meta`, `test` and the salt) to a `.tar`. Won't overwrite `target`. The whole tar
+/// is built in memory first.
 pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(), Error> {
     dir_checkup()?;
     if target.exists() {
@@ -96,6 +101,8 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
     let mut target_file = File::create(target)?;
     Ok(target_file.write_all(&archive.into_inner()?)?)
 }
+/// Unpacks an export into the store. The tar's salt has to match this machine's, or
+/// this machine has to have none yet. No password needed, it's all still encrypted.
 pub fn import_backup(tar_path: &Path) -> Result<(), Error> {
     let mut archive_salt = None;
     for entry in tar::Archive::new(File::open(tar_path)?).entries()? {

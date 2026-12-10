@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! The one salt per machine.
+
 use super::common::libak_path;
 use crate::Error;
 use rand::random;

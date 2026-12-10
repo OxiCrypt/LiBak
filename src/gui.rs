@@ -16,6 +16,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Hooks the Slint window up to the backend. Every action runs on a worker thread
+//! and reports back on the UI thread.
+
 use crate::{
     AppWindow, BackupItem, Error,
     backend::{
@@ -123,10 +126,12 @@ fn format_time(secs: u64) -> String {
     )
 }
 
+/// First 8 characters of the backup id, enough to tell backups apart in the list.
 fn short_id(id: &OsStr) -> String {
     id.to_string_lossy().chars().take(8).collect()
 }
 
+/// Turns the backend's list into the rows the Slint list shows.
 fn to_items(backups: &[BackupSummary]) -> Vec<BackupItem> {
     backups
         .iter()
@@ -138,6 +143,7 @@ fn to_items(backups: &[BackupSummary]) -> Vec<BackupItem> {
         .collect()
 }
 
+/// Shows `text` in the bar at the bottom, red if it's an error. Empty hides it.
 fn show_message(ui: &AppWindow, text: impl Into<SharedString>, is_error: bool) {
     ui.set_message(text.into());
     ui.set_message_is_error(is_error);
@@ -149,6 +155,7 @@ thread_local! {
     static IDS: RefCell<Vec<OsString>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Reloads the backup list and `IDS`, and clears the selection.
 fn refresh(ui: &AppWindow) {
     match list_backups() {
         Ok(list) => {
@@ -160,6 +167,7 @@ fn refresh(ui: &AppWindow) {
     }
 }
 
+/// Builds the window, hooks up every callback and runs until it's closed.
 pub fn run() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     if let Some(problem) = crate::theme::apply(&ui) {

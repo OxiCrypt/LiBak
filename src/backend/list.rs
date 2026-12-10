@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! The list of backups the GUI shows.
+
 use crate::{BackupMetadata, Error, backend::common::meta_path};
 use std::{ffi::OsString, fs};
 

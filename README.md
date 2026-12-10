@@ -24,6 +24,15 @@ How it works:
 * Slint(the Claude UI in question)
 * The logo is made by a human: designed and drawn by hand in a vector editor, no AI image generation
 
+What it can do:
+* Back up a folder, with stuff you want skipped
+* Restore any backup into an empty folder
+* Export a backup to a .tar, and import it on another machine
+* Prune backups older than some number of days, along with any chunks nothing else uses
+* Export/import the salt so a second machine can open your backups
+
+How it works under the hood is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Installation
 
 Linux: use Nix.

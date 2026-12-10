@@ -16,9 +16,14 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Walking the folder being backed up.
+
 use super::types::{ScanResult, SymlinkType};
 use crate::Error::{self, InvariantsFailed};
 use std::{fs, path::Path};
+/// Walks `path` and returns everything in it, folders before their contents. Skips
+/// excluded paths (exact match, absolute or relative to `root`) and anything that
+/// isn't a file, folder or symlink. Symlinks aren't followed.
 pub(super) fn scan(root: &Path, path: &Path, exclude: &[&Path]) -> Result<Vec<ScanResult>, Error> {
     if exclude.contains(&path)
         || match path.strip_prefix(root) {

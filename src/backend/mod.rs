@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Everything that touches the store. The GUI only gets what's re-exported here.
+
 mod backup;
 mod backup_management;
 mod chunking;
@@ -45,5 +47,6 @@ use restore::restore;
 pub(crate) use salt::{export_salt, import_salt};
 #[cfg(test)]
 mod tests;
+/// Encrypted into each backup's `test` file. If it decrypts, the password is right.
 static PASS_TEST_CONTENTS: &[u8; 58] =
     b"this is an important file, designed for testing passwords.";

@@ -16,12 +16,17 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Splitting a file into chunks, then hashing, compressing and encrypting the new ones.
+
 use super::types::{ProcessedChunk, ProcessedFile};
 use crate::{Error, Key};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::AeadInOut};
 use fastcdc::v2020::StreamCDC;
 use std::{collections::HashSet, fs::File};
 use zeroize::Zeroizing;
+/// Splits a file with `FastCDC` (512 KiB min, 2 MiB average, 8 MiB max) and hashes
+/// every chunk. Only chunks that aren't in the store or earlier in this file get
+/// compressed and encrypted, the hash always comes first so dedup works.
 pub(super) fn process_file(
     file: &File,
     key: &Key,

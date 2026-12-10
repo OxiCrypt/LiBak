@@ -16,22 +16,28 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Every path into the store. Ask here instead of building paths yourself.
+
 use std::path::PathBuf;
 
 use crate::Error;
 
+/// The store, `libak/` in the local data directory.
 pub fn libak_path() -> Result<PathBuf, Error> {
     Ok(dirs::data_local_dir()
         .ok_or(Error::NoDataDir)?
         .join("libak"))
 }
 
+/// `meta/`, one folder per backup with its `meta` and `test`.
 pub fn meta_path() -> Result<PathBuf, Error> {
     Ok(libak_path()?.join("meta"))
 }
+/// `manifests/`, one folder per backup with one file per manifest.
 pub fn manifest_path() -> Result<PathBuf, Error> {
     Ok(libak_path()?.join("manifests"))
 }
+/// `chunks/`, every chunk from every backup.
 pub fn chunk_path() -> Result<PathBuf, Error> {
     Ok(libak_path()?.join("chunks"))
 }

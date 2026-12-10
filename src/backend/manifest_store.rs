@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Writing and reading the encrypted manifests, and making the store folders.
+
 use super::types::{Manifest, id_to_name};
 use crate::{
     BackupId, Error, Key,
@@ -32,6 +34,9 @@ use std::{
     io::{Read, Write},
 };
 use zeroize::Zeroizing;
+/// Encrypts and writes every manifest into `manifests/<backup id>/`. Each file is
+/// `[index u64 LE][24 byte nonce][ciphertext]`, named by the keyed hash of the path,
+/// with `name hash + backup id + index` as associated data.
 pub(super) fn write_manifests(
     manifests: &[Manifest],
     backup_id: BackupId,
@@ -80,6 +85,8 @@ pub(super) fn write_manifests(
     }
     Ok(())
 }
+/// Decrypts every manifest of a backup and puts them back in scan order. Any file
+/// that was changed, renamed, moved from another backup or reordered fails here.
 pub(super) fn read_manifests(backup_id: &OsStr, key: &Key) -> Result<Vec<Manifest>, Error> {
     let manifest_dir = manifest_path()?.join(backup_id);
     let mut manifests_indexed = Vec::new();
@@ -112,6 +119,7 @@ pub(super) fn read_manifests(backup_id: &OsStr, key: &Key) -> Result<Vec<Manifes
     }
     Ok(manifests)
 }
+/// Makes `manifests/`, `chunks/` and `meta/` if they don't exist yet.
 pub(super) fn dir_checkup() -> Result<(), Error> {
     for path in [manifest_path()?, chunk_path()?, meta_path()?] {
         if !fs::exists(&path)? {

@@ -15,9 +15,12 @@
 //
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! My encrypted backup tool. How it all works is in `docs/ARCHITECTURE.md`.
 #![warn(clippy::pedantic)]
 // The stupidest clippy lint, mixed in with some of the best.
 #![allow(clippy::too_many_lines)]
+/// Written into every `meta`. Nothing reads it yet.
 const VERSION: u64 = 0;
 use std::time::Duration;
 
@@ -27,8 +30,11 @@ slint::include_modules!();
 mod backend;
 mod gui;
 mod theme;
+/// The key that comes out of the password. Zeroized when dropped.
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Key([u8; 32]);
+/// What's in a backup's `meta` file. NOT encrypted, because the list has to show up
+/// before you type a password.
 #[derive(Serialize, Deserialize)]
 pub struct BackupMetadata {
     version: u64,
@@ -40,6 +46,7 @@ impl Key {
         Self(*slice)
     }
 }
+/// 32 random bytes. The hex of it is the backup's folder name in `meta/` and `manifests/`.
 pub type BackupId = [u8; 32];
 #[cfg_attr(test, derive(Debug))]
 pub enum Error {
@@ -61,6 +68,7 @@ pub enum Error {
     NoDataDir,
     /// Postcard serialization error
     Postcard(postcard::Error),
+    /// The password test file didn't decrypt
     InvalidPassword,
     /// avoids hard failing with scary tampering warnings on some data
     TargetNotEmpty,
@@ -85,6 +93,7 @@ pub enum Error {
     // I don't know.
     // but I'm leaning yes
     // Please play outer wilds.
+    /// A time that makes no sense, like a backup from the future
     TimeIsBroken,
 }
 impl From<std::io::Error> for Error {

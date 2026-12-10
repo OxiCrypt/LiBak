@@ -1,3 +1,5 @@
+> **Don't trust this file.** It was written by AI before most of the code existed and it doesn't match what LiBak actually does (no AES-GCM, no DEK/KEK, no packs, no daemon). What the code really does is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 # LiBak design plan (draft, revised 2026-11-13)
 
 Consolidated from the architecture discussion. Items marked DECIDED were chosen by the project owner. Items marked RECOMMENDED were suggested during discussion and not yet confirmed. Items marked OPEN need a decision.

@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+//! Rebuilding a backup into an empty folder and checking nobody messed with it.
+
 #[cfg(windows)]
 use super::types::SymlinkType;
 use super::types::{Manifest, id_to_name};
@@ -38,6 +40,8 @@ use std::{
     str::FromStr,
 };
 use zeroize::{Zeroize, Zeroizing};
+/// Rebuilds the manifests into `target_dir`, then checks every folder against its
+/// manifest. Anything missing or extra is treated as tampering.
 pub(super) fn restore(
     manifests: &[Manifest],
     store_dir: &Path,
@@ -139,6 +143,8 @@ pub(super) fn restore(
     Ok(())
 }
 // holy pokemon reference
+/// Restores one backup into an empty folder. The password is checked against `test`
+/// first so a wrong password doesn't look like tampering.
 pub(crate) fn full_restore(
     passwd: &str,
     backup_id: &OsStr,
