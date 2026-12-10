@@ -50,7 +50,7 @@
       devShells = forAllSystems (pkgs:
         let runtimeLibs = runtimeLibsFor pkgs; in {
           default = pkgs.mkShell {
-            nativeBuildInputs = [ pkgs.pkg-config ];
+            nativeBuildInputs = [ pkgs.pkg-config pkgs.bashInteractive ];
             buildInputs = runtimeLibs ++ [ pkgs.ripgrep ];
             shellHook = ''
               export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath runtimeLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
