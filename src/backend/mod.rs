@@ -19,6 +19,7 @@
 mod backup;
 mod backup_management;
 mod chunking;
+mod common;
 mod list;
 mod manifest_store;
 mod passwd;
