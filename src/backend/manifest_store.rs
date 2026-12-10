@@ -113,14 +113,10 @@ pub(super) fn read_manifests(backup_id: &OsStr, key: &Key) -> Result<Vec<Manifes
     Ok(manifests)
 }
 pub(super) fn dir_checkup() -> Result<(), Error> {
-    if !fs::exists(&manifest_path()?)? {
-        fs::create_dir_all(manifest_path()?)?;
-    }
-    if !fs::exists(&chunk_path()?)? {
-        fs::create_dir_all(chunk_path()?)?;
-    }
-    if !fs::exists(&meta_path()?)? {
-        fs::create_dir_all(meta_path()?)?;
+    for path in [manifest_path()?, chunk_path()?, meta_path()?] {
+        if !fs::exists(&path)? {
+            fs::create_dir_all(&path)?;
+        }
     }
     Ok(())
 }

@@ -40,9 +40,39 @@ use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
-    str::FromStr,
     time::{SystemTime, UNIX_EPOCH},
 };
+fn parent_helper(
+    path: &Path,
+    folder_indexes: &mut HashMap<PathBuf, usize>,
+    manifests: &mut [Manifest],
+) -> Result<(), Error> {
+    let dir = path.parent();
+    if let Some(dir) = dir {
+        match &mut manifests[*folder_indexes
+            .get(&dir.to_path_buf())
+            .ok_or(Error::InvariantsFailed)?]
+        {
+            Manifest::Directory {
+                path: dir_path,
+                content,
+            } => {
+                content.insert(
+                    path.strip_prefix(dir_path)
+                        .map_err(|_| Error::InvariantsFailed)?
+                        .to_owned(),
+                );
+            }
+            Manifest::File { path: _, chunks: _ }
+            | Manifest::Symlink {
+                path: _,
+                target: _,
+                symlink_type: _,
+            } => return Err(Error::InvariantsFailed),
+        }
+    }
+    Ok(())
+}
 pub(super) fn backup(
     root: &Path,
     key: &Key,
@@ -66,56 +96,16 @@ pub(super) fn backup(
                 let file = File::open(root.join(&path))?;
                 let processed_file = process_file(&file, key, &store_hashes)?;
                 for i in &processed_file.chunks {
-                    let mut chunk_file = File::create(
-                        store_dir
-                            .join(PathBuf::from_str(&id_to_name(&i.id)).map_err(
-                                /* the string output is normalized, hashes should always be valid */
-                                |_| Error::InvariantsFailed,
-                            )?)
-                            .with_added_extension("tmp"),
-                    )?;
+                    let chunk_final_dst = store_dir.join(id_to_name(&i.id));
+                    let mut chunk_file = File::create(chunk_final_dst.with_added_extension("tmp"))?;
                     chunk_file.write_all(&i.nonce)?;
                     chunk_file.write_all(i.data.as_slice())?;
                     chunk_file.sync_all()?;
                     _ = store_hashes.insert(i.id);
                     drop(chunk_file);
-                    fs::rename(
-                        store_dir
-                            .join(PathBuf::from_str(&id_to_name(&i.id)).map_err(
-                                /* the string output is normalized, hashes should always be valid */
-                                |_| Error::InvariantsFailed,
-                            )?)
-                            .with_added_extension("tmp"),
-                        store_dir.join(PathBuf::from_str(&id_to_name(&i.id)).map_err(
-                            /* the string output is normalized, hashes should always be valid */
-                            |_| Error::InvariantsFailed,
-                        )?),
-                    )?;
+                    fs::rename(chunk_final_dst.with_added_extension("tmp"), chunk_final_dst)?;
                 }
-                let dir = path.parent();
-                if let Some(dir) = dir {
-                    match &mut manifests[*folder_indexes
-                        .get(&dir.to_path_buf())
-                        .expect("the dir should always come first")]
-                    {
-                        Manifest::Directory {
-                            path: dir_path,
-                            content,
-                        } => {
-                            content.insert(
-                                path.strip_prefix(dir_path)
-                                    .expect("literally parent btw")
-                                    .to_owned(),
-                            );
-                        }
-                        Manifest::File { path: _, chunks: _ }
-                        | Manifest::Symlink {
-                            path: _,
-                            target: _,
-                            symlink_type: _,
-                        } => panic!("what how"),
-                    }
-                }
+                parent_helper(&path, &mut folder_indexes, &mut manifests)?;
                 manifests.push(Manifest::File {
                     path,
                     chunks: processed_file.manifest.clone(),
@@ -126,30 +116,7 @@ pub(super) fn backup(
                     path: path.clone(),
                     content: HashSet::new(),
                 });
-                let dir = path.parent();
-                if let Some(dir) = dir {
-                    match &mut manifests[*folder_indexes
-                        .get(&dir.to_path_buf())
-                        .expect("the dir should always come first")]
-                    {
-                        Manifest::Directory {
-                            path: dir_path,
-                            content,
-                        } => {
-                            content.insert(
-                                path.strip_prefix(dir_path)
-                                    .expect("literally parent btw")
-                                    .to_owned(),
-                            );
-                        }
-                        Manifest::File { path: _, chunks: _ }
-                        | Manifest::Symlink {
-                            path: _,
-                            target: _,
-                            symlink_type: _,
-                        } => panic!("what how"),
-                    }
-                }
+                parent_helper(&path, &mut folder_indexes, &mut manifests)?;
                 folder_indexes.insert(path, manifests.len() - 1);
             }
             ScanResult::Symlink(path, target, symlink_type) => {
@@ -158,31 +125,7 @@ pub(super) fn backup(
                     target,
                     symlink_type,
                 });
-
-                let dir = path.parent();
-                if let Some(dir) = dir {
-                    match &mut manifests[*folder_indexes
-                        .get(&dir.to_path_buf())
-                        .expect("the dir should always come first")]
-                    {
-                        Manifest::Directory {
-                            path: dir_path,
-                            content,
-                        } => {
-                            content.insert(
-                                path.strip_prefix(dir_path)
-                                    .expect("literally parent btw")
-                                    .to_owned(),
-                            );
-                        }
-                        Manifest::File { path: _, chunks: _ }
-                        | Manifest::Symlink {
-                            path: _,
-                            target: _,
-                            symlink_type: _,
-                        } => panic!("what how"),
-                    }
-                }
+                parent_helper(&path, &mut folder_indexes, &mut manifests)?;
             }
         }
     }
@@ -219,11 +162,8 @@ pub(crate) fn full_backup(
     data.extend(std::iter::repeat_n(0, size));
     postcard::to_slice(&metadata, data.as_mut_slice())?;
     meta_file.write_all(&data)?;
-    let mut passwd_check_file = File::create(
-        meta_path()?
-            .join(id_to_name(&backup_id))
-            .join("test"),
-    )?;
+    let mut passwd_check_file =
+        File::create(meta_path()?.join(id_to_name(&backup_id)).join("test"))?;
     let nonce_internal: [u8; 24] = random();
     let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
     let mut test = Vec::from(super::PASS_TEST_CONTENTS);

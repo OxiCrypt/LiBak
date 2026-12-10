@@ -50,9 +50,7 @@ pub(super) fn restore(
             Manifest::File { path, chunks } => {
                 let mut target_file = File::create(target_dir.join(path))?;
                 for chunk in chunks {
-                    let mut chunk_file = File::open(store_dir.join(
-                        PathBuf::from_str(&id_to_name(chunk)).expect("Infallible Error Type."),
-                    ))?;
+                    let mut chunk_file = File::open(store_dir.join(id_to_name(chunk)))?;
                     let mut chunk_data = Zeroizing::new(Vec::new());
                     chunk_file.read_to_end(&mut chunk_data)?;
                     if chunk_data.len() < 24 {
@@ -162,10 +160,5 @@ pub(crate) fn full_restore(
         .map_err(|_| Error::InvalidPassword)?;
 
     let manifests = read_manifests(backup_id, &key)?;
-    restore(
-        &manifests,
-        &chunk_path()?,
-        target_dir,
-        &key,
-    )
+    restore(&manifests, &chunk_path()?, target_dir, &key)
 }

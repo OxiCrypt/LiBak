@@ -66,100 +66,64 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
         }
     }
     let mut chunks_to_remove = HashSet::new();
-    for backup_dir in backup_ids_to_prune {
-        let backup = manifest_path()?.join(&backup_dir);
-        for manifest_file in read_dir(backup)? {
-            let manifest_file = manifest_file?;
-            let manifest_id = blake3::keyed_hash(
-                &key.0,
-                manifest_file
-                    .path()
-                    .file_name()
-                    .ok_or(Error::InvariantsFailed)?
-                    .to_os_string()
-                    .as_encoded_bytes(),
-            );
-            let mut manifest_vec = Vec::new();
-            let mut manifest_file = File::open(manifest_file.path())?;
-            let cipher =
-                chacha20poly1305::XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
-            let mut aad = Vec::new();
-            aad.extend_from_slice(manifest_id.as_bytes());
-            aad.extend_from_slice(&name_to_id(&backup_dir).ok_or(Error::InvariantsFailed)?);
-            let mut index_bytes = [0u8; 8];
-            manifest_file.read_exact(&mut index_bytes)?;
-            aad.extend_from_slice(&index_bytes);
-            manifest_file.read_to_end(&mut manifest_vec)?;
-            let nonce: [u8; 24] = manifest_vec[0..24]
-                .try_into()
-                .map_err(|_| Error::InvariantsFailed)?;
-            manifest_vec.drain(0..24);
-            cipher.decrypt_in_place(&XNonce::from(nonce), &aad, &mut manifest_vec)?;
-            let manifest = postcard::from_bytes::<Manifest>(&manifest_vec)?;
-            match manifest {
-                Manifest::Directory {
-                    path: _,
-                    content: _,
-                }
-                | Manifest::Symlink {
-                    path: _,
-                    target: _,
-                    symlink_type: _,
-                } => {}
-                Manifest::File { path: _, chunks } => {
-                    for id in chunks {
-                        chunks_to_remove.insert(id);
+    for i in 0..2 {
+        for backup_dir in if i == 0 {
+            &backup_ids_to_prune
+        } else {
+            &backup_ids_live
+        } {
+            let backup = manifest_path()?.join(backup_dir);
+            for manifest_file in read_dir(backup)? {
+                let manifest_file = manifest_file?;
+                let manifest_id = blake3::keyed_hash(
+                    &key.0,
+                    manifest_file
+                        .path()
+                        .file_name()
+                        .ok_or(Error::InvariantsFailed)?
+                        .to_os_string()
+                        .as_encoded_bytes(),
+                );
+                let mut manifest_vec = Vec::new();
+                let mut manifest_file = File::open(manifest_file.path())?;
+                let cipher =
+                    chacha20poly1305::XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
+                let mut aad = Vec::new();
+                aad.extend_from_slice(manifest_id.as_bytes());
+                aad.extend_from_slice(&name_to_id(backup_dir).ok_or(Error::InvariantsFailed)?);
+                let mut index_bytes = [0u8; 8];
+                manifest_file.read_exact(&mut index_bytes)?;
+                aad.extend_from_slice(&index_bytes);
+                manifest_file.read_to_end(&mut manifest_vec)?;
+                let nonce: [u8; 24] = manifest_vec[0..24]
+                    .try_into()
+                    .map_err(|_| Error::InvariantsFailed)?;
+                manifest_vec.drain(0..24);
+                cipher.decrypt_in_place(&XNonce::from(nonce), &aad, &mut manifest_vec)?;
+                let manifest = postcard::from_bytes::<Manifest>(&manifest_vec)?;
+                match manifest {
+                    Manifest::Directory {
+                        path: _,
+                        content: _,
+                    }
+                    | Manifest::Symlink {
+                        path: _,
+                        target: _,
+                        symlink_type: _,
+                    } => {}
+                    Manifest::File { path: _, chunks } => {
+                        for id in chunks {
+                            if i == 0 {
+                                chunks_to_remove.insert(id);
+                            } else {
+                                chunks_to_remove.remove(&id);
+                            }
+                        }
                     }
                 }
             }
-        }
-        remove_dir_all(manifest_path()?.join(&backup_dir))?;
-    }
-    for backup_dir in backup_ids_live {
-        let backup = manifest_path()?.join(&backup_dir);
-        for manifest_file in read_dir(backup)? {
-            let manifest_file = manifest_file?;
-            let manifest_id = blake3::keyed_hash(
-                &key.0,
-                manifest_file
-                    .path()
-                    .file_name()
-                    .ok_or(Error::InvariantsFailed)?
-                    .to_os_string()
-                    .as_encoded_bytes(),
-            );
-            let mut manifest_vec = Vec::new();
-            let mut manifest_file = File::open(manifest_file.path())?;
-            let cipher =
-                chacha20poly1305::XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
-            let mut aad = Vec::new();
-            aad.extend_from_slice(manifest_id.as_bytes());
-            aad.extend_from_slice(&name_to_id(&backup_dir).ok_or(Error::InvariantsFailed)?);
-            let mut index_bytes = [0u8; 8];
-            manifest_file.read_exact(&mut index_bytes)?;
-            aad.extend_from_slice(&index_bytes);
-            manifest_file.read_to_end(&mut manifest_vec)?;
-            let nonce: [u8; 24] = manifest_vec[0..24]
-                .try_into()
-                .map_err(|_| Error::InvariantsFailed)?;
-            manifest_vec.drain(0..24);
-            cipher.decrypt_in_place(&XNonce::from(nonce), &aad, &mut manifest_vec)?;
-            let manifest = postcard::from_bytes::<Manifest>(&manifest_vec)?;
-            match manifest {
-                Manifest::Directory {
-                    path: _,
-                    content: _,
-                }
-                | Manifest::Symlink {
-                    path: _,
-                    target: _,
-                    symlink_type: _,
-                } => {}
-                Manifest::File { path: _, chunks } => {
-                    for id in chunks {
-                        chunks_to_remove.remove(&id);
-                    }
-                }
+            if i == 0 {
+                remove_dir_all(manifest_path()?.join(backup_dir))?;
             }
         }
     }
