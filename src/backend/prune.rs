@@ -150,6 +150,7 @@ pub fn prune_backups_since(
             }
         }
     }
+    *progress.lock()? = 2.0;
     for chunk in chunks_to_remove {
         fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
     }
