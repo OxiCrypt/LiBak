@@ -32,6 +32,7 @@ use std::{
     ffi::{OsStr, OsString},
     path::{Component, Path, PathBuf},
     rc::Rc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, SystemTime},
 };
@@ -161,6 +162,41 @@ thread_local! {
     static IDS: RefCell<Vec<OsString>> = const { RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// Copies the running action's progress into the window a few times a second.
+    static PROGRESS_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Starts showing progress. Hand the returned value to the backend, and call
+/// `stop_progress` when it's done.
+fn track_progress(ui: &AppWindow) -> Arc<Mutex<f64>> {
+    let progress = Arc::new(Mutex::new(0.0));
+    ui.set_progress(0.0);
+    let weak = ui.as_weak();
+    let shared = progress.clone();
+    PROGRESS_TIMER.with(|timer| {
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(100),
+            move || {
+                if let Some(ui) = weak.upgrade()
+                    && let Ok(value) = shared.lock().map(|p| *p)
+                {
+                    #[allow(clippy::cast_possible_truncation)]
+                    ui.set_progress(value as f32);
+                }
+            },
+        );
+    });
+    progress
+}
+
+/// Stops the timer and goes back to the plain busy bar for the next action.
+fn stop_progress(ui: &AppWindow) {
+    PROGRESS_TIMER.with(slint::Timer::stop);
+    ui.set_progress(-1.0);
+}
+
 /// Reloads the backup list and `IDS`, and clears the selection.
 fn refresh(ui: &AppWindow) {
     match list_backups() {
@@ -288,14 +324,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ui.set_busy(true);
             show_message(&ui, "", false);
             let weak = weak.clone();
+            let progress = track_progress(&ui);
             thread::spawn(move || {
                 let excluded_refs: Vec<&Path> = excluded.iter().map(PathBuf::as_path).collect();
-                // Nothing shows this yet, the progress bar isn't wired up.
-                let progress = std::sync::Mutex::new(0.0);
                 let result = full_backup(&password, &source, &name, &excluded_refs, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
+                    stop_progress(&ui);
                     match result {
                         Ok(_) => {
                             refresh(&ui);
@@ -324,13 +360,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ui.set_busy(true);
             show_message(&ui, "", false);
             let weak = weak.clone();
+            let progress = track_progress(&ui);
             thread::spawn(move || {
-                // Nothing shows this yet, the progress bar isn't wired up.
-                let progress = std::sync::Mutex::new(0.0);
                 let result = full_restore(&password, &id, &target, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
+                    stop_progress(&ui);
                     match result {
                         Ok(()) => show_message(&ui, "Restore finished.", false),
                         Err(e) => show_message(&ui, describe(&e), true),
@@ -463,13 +499,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ui.set_busy(true);
             show_message(&ui, "", false);
             let weak = weak.clone();
+            let progress = track_progress(&ui);
             thread::spawn(move || {
-                // Nothing shows this yet, the progress bar isn't wired up.
-                let progress = std::sync::Mutex::new(0.0);
                 let result = prune_backups_since(cutoff, &password, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
+                    stop_progress(&ui);
                     match result {
                         Ok(deleted) => {
                             refresh(&ui);

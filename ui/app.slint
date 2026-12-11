@@ -139,15 +139,37 @@ component Field inherits Rectangle {
     }
 }
 
-component Busy inherits Rectangle {
-    height: 3px;
-    background: Theme.line;
-    clip: true;
+// The bar shown while something runs. `progress` is the fraction done, above 1 means
+// finalizing, and below 0 means the action doesn't report any.
+component Busy inherits VerticalLayout {
+    in property <float> progress;
+    property <bool> determinate: root.progress >= 0 && root.progress <= 1;
+
+    if root.progress >= 0: HorizontalLayout {
+        padding-left: 20px;
+        padding-bottom: 6px;
+        Text {
+            text: root.determinate ? floor(root.progress * 100) + "%" : "Finalizing...";
+            color: Theme.muted;
+            font-size: 13px;
+        }
+    }
     Rectangle {
-        width: parent.width * 0.3;
-        height: parent.height;
-        background: Theme.accent;
-        x: (parent.width + self.width) * mod(animation-tick() / 1.4s, 1.0) - self.width;
+        height: 3px;
+        background: Theme.line;
+        clip: true;
+        if root.determinate: Rectangle {
+            x: 0;
+            width: parent.width * root.progress;
+            height: parent.height;
+            background: Theme.accent;
+        }
+        if !root.determinate: Rectangle {
+            width: parent.width * 0.3;
+            height: parent.height;
+            background: Theme.accent;
+            x: (parent.width + self.width) * mod(animation-tick() / 1.4s, 1.0) - self.width;
+        }
     }
 }
 
@@ -248,6 +270,7 @@ export component AppWindow inherits Window {
 
     // Shared state
     in property <bool> busy;
+    in property <float> progress: -1;
     // Whether this build has native folder dialogs (the "file-picker" feature).
     in property <bool> can-browse;
     callback browse(string);
@@ -706,7 +729,7 @@ export component AppWindow inherits Window {
         }
 
         // Status area
-        if root.busy: Busy { }
+        if root.busy: Busy { progress: root.progress; }
         if root.message != "": Rectangle {
             height: msg.preferred-height + 24px;
             background: Theme.panel;
