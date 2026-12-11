@@ -26,7 +26,7 @@
         let runtimeLibs = runtimeLibsFor pkgs; in {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "libak";
-            version = "0.1.0";
+            version = "0.4.0";
             src = self;
             cargoLock.lockFile = ./Cargo.lock;
 
