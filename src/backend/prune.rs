@@ -19,10 +19,13 @@
 //! Deleting old backups and the chunks only they used.
 
 use std::collections::HashSet;
-use std::fs::{self, remove_dir_all};
+use std::fs::{self, DirEntry, remove_dir_all};
 use std::io::Read;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 use std::{fs::File, fs::read_dir, time};
+
+use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 
 use crate::Error::InvariantsFailed;
 use crate::backend::common::{chunk_path, manifest_path, meta_path};
@@ -31,22 +34,41 @@ use crate::backend::salt::read_salt;
 use crate::backend::types::{Manifest, id_to_name};
 use crate::{BackupMetadata, Error};
 
-/// Deletes every backup made before `since`, and every chunk that only those backups
-/// used. Every kept backup gets decrypted to find the chunks still in use, so they all
-/// need the same password. Does nothing if there's no salt.
-pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Error> {
+/// Deletes every backup made before `since` that opens with `pass`, and every chunk
+/// that only those backups used. Backups with a different password are left alone.
+/// Does nothing if there's no salt, and returns `InvalidPasswordPrune` if no backup
+/// opens with `pass`. Reports how far along it is through `progress`.
+pub fn prune_backups_since(
+    since: time::SystemTime,
+    pass: &str,
+    progress: &Mutex<f64>,
+) -> Result<u64, Error> {
+    *progress.lock()? = 0.0;
     let key = crate::backend::pass_to_key(
         pass,
         &match read_salt()? {
             Some(o) => o,
-            None => return Ok(()),
+            None => return Ok(0),
         },
     )?;
     let mut backup_ids_to_prune = Vec::new();
     let mut backup_ids_live = Vec::new();
-    for metadata_folder in read_dir(meta_path()?)? {
-        let metadata_folder = metadata_folder?;
+    let meta_dir_entries: Vec<DirEntry> = read_dir(meta_path()?)?.collect::<Result<_, _>>()?;
+    let dir_entries_cnt = meta_dir_entries.len();
+    for (i, metadata_folder) in meta_dir_entries.iter().enumerate() {
         let mut meta_file = File::open(metadata_folder.path().join("meta"))?;
+        let mut pass_test_file = File::open(metadata_folder.path().join("test"))?;
+        let mut pass_test_vec = Vec::new();
+        let mut nonce_internal = [0u8; 24];
+        pass_test_file.read_exact(&mut nonce_internal)?;
+        pass_test_file.read_to_end(&mut pass_test_vec)?;
+        let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
+        if cipher
+            .decrypt_in_place(&XNonce::from(nonce_internal), &[], &mut pass_test_vec)
+            .is_err()
+        {
+            continue;
+        }
         let mut metadata = Vec::new();
         meta_file.read_to_end(&mut metadata)?;
         let metadata = postcard::from_bytes::<BackupMetadata>(&metadata)?;
@@ -68,14 +90,28 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
             );
             fs::remove_dir_all(metadata_folder.path())?;
         }
+        // unreasonable impossible amount of entries in one dir for this to matter
+        #[allow(clippy::cast_precision_loss)]
+        let progress_temp = (i as f64 / dir_entries_cnt as f64) / 2.0;
+        *progress.lock()? = progress_temp;
     }
+    if backup_ids_to_prune.is_empty() {
+        if backup_ids_live.is_empty() {
+            return Err(Error::InvalidPasswordPrune);
+        }
+        return Ok(0);
+    }
+    *progress.lock()? = 0.5;
     let mut chunks_to_remove = HashSet::new();
     for i in 0..2 {
-        for backup_dir in if i == 0 {
+        for (j, backup_dir) in if i == 0 {
             &backup_ids_to_prune
         } else {
             &backup_ids_live
-        } {
+        }
+        .iter()
+        .enumerate()
+        {
             for manifest in read_manifests(backup_dir, &key)? {
                 match manifest {
                     Manifest::Directory {
@@ -98,6 +134,17 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
                     }
                 }
             }
+            #[allow(clippy::cast_precision_loss)]
+            let progress_temp = ((j as f64
+                / (if i == 0 {
+                    backup_ids_to_prune.len()
+                } else {
+                    backup_ids_live.len()
+                } as f64))
+                / 4.0
+                + 0.5)
+                + if i == 0 { 0.0 } else { 0.25 };
+            *progress.lock()? = progress_temp;
             if i == 0 {
                 remove_dir_all(manifest_path()?.join(backup_dir))?;
             }
@@ -106,5 +153,5 @@ pub fn prune_backups_since(since: time::SystemTime, pass: &str) -> Result<(), Er
     for chunk in chunks_to_remove {
         fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
     }
-    Ok(())
+    Ok(backup_ids_to_prune.len() as u64)
 }

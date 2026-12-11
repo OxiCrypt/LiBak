@@ -61,7 +61,9 @@ fn resolve_exclusions(root: &Path, typed: &[String]) -> Result<Vec<PathBuf>, Str
     for entry in typed {
         let expanded = expand_path(entry);
         if expanded.components().any(|c| c == Component::ParentDir) {
-            return Err(format!("\"{entry}\" contains \"..\", please type the full path."));
+            return Err(format!(
+                "\"{entry}\" contains \"..\", please type the full path."
+            ));
         }
         let full = if expanded.is_absolute() {
             expanded
@@ -82,6 +84,9 @@ fn resolve_exclusions(root: &Path, typed: &[String]) -> Result<Vec<PathBuf>, Str
 fn describe(e: &Error) -> String {
     match e {
         Error::InvalidPassword => "Wrong password.".into(),
+        Error::InvalidPasswordPrune => {
+            "No backups open with that password, so nothing was deleted.".into()
+        }
         Error::CryptoError => {
             "This backup is damaged or has been tampered with, and can't be trusted.".into()
         }
@@ -101,6 +106,7 @@ fn describe(e: &Error) -> String {
         | Error::ContentDefinedChunking(_)
         | Error::MysteriousStringConversionError
         | Error::InvalidHash
+        | Error::Poison
         | Error::InvariantsFailed => "Something went wrong internally.".into(),
     }
 }
@@ -194,15 +200,17 @@ pub fn run() -> Result<(), slint::PlatformError> {
         move |which| {
             let Some(ui) = weak.upgrade() else { return };
             let which = which.to_string();
-            let start = expand_path(match which.as_str() {
-                "target" => ui.get_target_path(),
-                "export" => ui.get_export_path(),
-                "import" => ui.get_import_path(),
-                "salt-export" => ui.get_salt_export_path(),
-                "salt-import" => ui.get_salt_import_path(),
-                _ => ui.get_source_path(),
-            }
-            .as_str());
+            let start = expand_path(
+                match which.as_str() {
+                    "target" => ui.get_target_path(),
+                    "export" => ui.get_export_path(),
+                    "import" => ui.get_import_path(),
+                    "salt-export" => ui.get_salt_export_path(),
+                    "salt-import" => ui.get_salt_import_path(),
+                    _ => ui.get_source_path(),
+                }
+                .as_str(),
+            );
             let weak = weak.clone();
             _ = slint::spawn_local(async move {
                 let mut dialog = rfd::AsyncFileDialog::new();
@@ -282,7 +290,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let weak = weak.clone();
             thread::spawn(move || {
                 let excluded_refs: Vec<&Path> = excluded.iter().map(PathBuf::as_path).collect();
-                let result = full_backup(&password, &source, &name, &excluded_refs);
+                // Nothing shows this yet, the progress bar isn't wired up.
+                let progress = std::sync::Mutex::new(0.0);
+                let result = full_backup(&password, &source, &name, &excluded_refs, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
@@ -315,7 +325,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
             show_message(&ui, "", false);
             let weak = weak.clone();
             thread::spawn(move || {
-                let result = full_restore(&password, &id, &target);
+                // Nothing shows this yet, the progress bar isn't wired up.
+                let progress = std::sync::Mutex::new(0.0);
+                let result = full_restore(&password, &id, &target, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
@@ -452,14 +464,21 @@ pub fn run() -> Result<(), slint::PlatformError> {
             show_message(&ui, "", false);
             let weak = weak.clone();
             thread::spawn(move || {
-                let result = prune_backups_since(cutoff, &password);
+                // Nothing shows this yet, the progress bar isn't wired up.
+                let progress = std::sync::Mutex::new(0.0);
+                let result = prune_backups_since(cutoff, &password, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
                     match result {
-                        Ok(()) => {
+                        Ok(deleted) => {
                             refresh(&ui);
-                            show_message(&ui, "Old backups deleted.", false);
+                            let message = match deleted {
+                                0 => "No backups were old enough to delete.".into(),
+                                1 => "Deleted 1 old backup.".into(),
+                                n => format!("Deleted {n} old backups."),
+                            };
+                            show_message(&ui, message, false);
                         }
                         Err(e) => show_message(&ui, describe(&e), true),
                     }

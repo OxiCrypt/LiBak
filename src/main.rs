@@ -70,6 +70,8 @@ pub enum Error {
     Postcard(postcard::Error),
     /// The password test file didn't decrypt
     InvalidPassword,
+    /// The password test file didn't decrypt in Prune specifically, this is because prune is a soft fail and should be differentiated.
+    InvalidPasswordPrune,
     /// avoids hard failing with scary tampering warnings on some data
     TargetNotEmpty,
     /// Not to be confused with `TargetNotEmpty`, this signifies the target for an export of a backup already exists
@@ -95,6 +97,8 @@ pub enum Error {
     // Please play outer wilds.
     /// A time that makes no sense, like a backup from the future
     TimeIsBroken,
+    /// Poison has occured, and the Mutex is no longer safe.
+    Poison,
 }
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {
@@ -119,6 +123,11 @@ impl From<fastcdc::v2020::Error> for Error {
 impl From<chacha20poly1305::Error> for Error {
     fn from(_: chacha20poly1305::Error) -> Self {
         Self::CryptoError
+    }
+}
+impl<T> From<std::sync::PoisonError<T>> for Error {
+    fn from(_: std::sync::PoisonError<T>) -> Self {
+        Self::Poison
     }
 }
 fn main() -> Result<(), slint::PlatformError> {

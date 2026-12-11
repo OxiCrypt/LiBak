@@ -89,9 +89,17 @@ fn round_trip() {
             .path()
             .join(PathBuf::from_str("deeper_dir/excluded_file").unwrap())],
         fake_store.path(),
+        &std::sync::Mutex::new(0.0),
     )
     .unwrap();
-    restore(&manifests, fake_store.path(), fake_target_dir.path(), &key).unwrap();
+    restore(
+        &manifests,
+        fake_store.path(),
+        fake_target_dir.path(),
+        &key,
+        &std::sync::Mutex::new(0.0),
+    )
+    .unwrap();
     assert!(
         fs::exists(
             fake_target_dir
@@ -320,7 +328,11 @@ fn full_round_trip() {
     fs::write(src.join("hello.txt"), b"hello there").unwrap();
     fs::write(src.join("empty_file"), b"").unwrap();
     fs::write(src.join("docs/notes.txt"), b"general kenobi").unwrap();
-    fs::write(src.join("docs/deep/deeper/bottom.txt"), b"you reached the bottom").unwrap();
+    fs::write(
+        src.join("docs/deep/deeper/bottom.txt"),
+        b"you reached the bottom",
+    )
+    .unwrap();
     // Several chunks (512 KiB minimum), and a copy that should dedup against it.
     let big: Vec<u8> = (0..3 * 1024 * 1024).map(|_| random::<u8>()).collect();
     fs::write(src.join("big.bin"), &big).unwrap();
@@ -343,6 +355,7 @@ fn full_round_trip() {
         src,
         "test backup",
         &[&excluded_rel, &excluded_abs, &excluded_dir],
+        &std::sync::Mutex::new(0.0),
     )
     .unwrap();
 
@@ -352,6 +365,7 @@ fn full_round_trip() {
         "correct horse battery staple",
         OsStr::new(&hex_id),
         target.path(),
+        &std::sync::Mutex::new(0.0),
     )
     .unwrap();
     let dst = target.path();

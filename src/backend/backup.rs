@@ -43,6 +43,7 @@ use std::{
     fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
+    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 /// Adds `path`'s name to its parent folder's manifest. The parent always comes first
@@ -85,6 +86,7 @@ pub(super) fn backup(
     key: &Key,
     exclude: &[&Path],
     store_dir: &Path,
+    progress: &Mutex<f64>,
 ) -> Result<Vec<Manifest>, Error> {
     let files = scan(root, root, exclude)?;
     let mut manifests = Vec::new();
@@ -97,7 +99,8 @@ pub(super) fn backup(
         }
     }
     let mut folder_indexes = HashMap::new();
-    for file in files {
+    let num_files = files.len();
+    for (i, file) in files.into_iter().enumerate() {
         match file {
             ScanResult::File(path) => {
                 let file = File::open(root.join(&path))?;
@@ -135,6 +138,10 @@ pub(super) fn backup(
                 parent_helper(&path, &mut folder_indexes, &mut manifests)?;
             }
         }
+        // unreasonable impossible amount of entries in one dir for this to matter
+        #[allow(clippy::cast_precision_loss)]
+        let temp_progress = i as f64 / num_files as f64;
+        *progress.lock()? = temp_progress;
     }
     Ok(manifests)
 }
@@ -145,14 +152,17 @@ pub(crate) fn full_backup(
     root: &Path,
     name: &str,
     exclude: &[&Path],
+    progress: &Mutex<f64>,
 ) -> Result<BackupId, Error> {
     dir_checkup()?;
+    *progress.lock()? = 0.0;
     let mut new_exclude = Vec::new();
     new_exclude.extend_from_slice(exclude);
     let libak_path_copy = libak_path()?;
     new_exclude.push(&libak_path_copy);
     let key = pass_to_key(passwd, &get_or_create_salt()?)?;
-    let manifests = backup(root, &key, &new_exclude, &chunk_path()?)?;
+    let manifests = backup(root, &key, &new_exclude, &chunk_path()?, progress)?;
+    *progress.lock()? = 2.0;
     let backup_id = random();
     write_manifests(&manifests, backup_id, &key)?;
     fs::create_dir(meta_path()?.join(id_to_name(&backup_id)))?;

@@ -38,6 +38,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     str::FromStr,
+    sync::Mutex,
 };
 use zeroize::{Zeroize, Zeroizing};
 /// Rebuilds the manifests into `target_dir`, then checks every folder against its
@@ -47,9 +48,10 @@ pub(super) fn restore(
     store_dir: &Path,
     target_dir: &Path,
     key: &Key,
+    progress: &Mutex<f64>,
 ) -> Result<(), Error> {
     let mut to_check = Vec::new();
-    for manifest in manifests {
+    for (i, manifest) in manifests.iter().enumerate() {
         match manifest {
             Manifest::File { path, chunks } => {
                 let mut target_file = File::create(target_dir.join(path))?;
@@ -110,7 +112,10 @@ pub(super) fn restore(
                 }
             }
         }
+        let temp_progress = i as f64 / manifests.len() as f64;
+        *progress.lock()? = temp_progress;
     }
+    *progress.lock()? = 2.0;
     let mut absent_root = true;
     for dir in &mut to_check {
         match dir {
@@ -149,7 +154,9 @@ pub(crate) fn full_restore(
     passwd: &str,
     backup_id: &OsStr,
     target_dir: &Path,
+    progress: &Mutex<f64>,
 ) -> Result<(), Error> {
+    *progress.lock()? = 0.0;
     if read_dir(target_dir)?.next().is_some() {
         return Err(Error::TargetNotEmpty);
     }
@@ -166,5 +173,5 @@ pub(crate) fn full_restore(
         .map_err(|_| Error::InvalidPassword)?;
 
     let manifests = read_manifests(backup_id, &key)?;
-    restore(&manifests, &chunk_path()?, target_dir, &key)
+    restore(&manifests, &chunk_path()?, target_dir, &key, progress)
 }
