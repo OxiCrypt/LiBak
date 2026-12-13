@@ -5,9 +5,11 @@ use std::{
     fs::File,
     io::{Read, Write},
     path::Path,
+    sync::Mutex,
 };
 
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
+use tar::Entry;
 
 use crate::{
     Error::{self, InvariantsFailed},
@@ -26,7 +28,12 @@ use crate::{
 /// Checks the password, then writes one backup (its manifests, every chunk it uses,
 /// `meta`, `test` and the salt) to a `.tar`. Won't overwrite `target`. The whole tar
 /// is built in memory first.
-pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(), Error> {
+pub fn export_backup(
+    backup_id: &OsStr,
+    passwd: &str,
+    target: &Path,
+    progress: &Mutex<f64>,
+) -> Result<(), Error> {
     dir_checkup()?;
     if target.exists() {
         return Err(Error::TargetExists);
@@ -45,7 +52,8 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
     let target_vec = Vec::new();
     let mut archive = tar::Builder::new(target_vec);
     let manifests = read_manifests(backup_id, &key)?;
-    for manifest in manifests {
+    let num_manifests = manifests.len();
+    for (i, manifest) in manifests.iter().enumerate() {
         match manifest {
             Manifest::Symlink {
                 symlink_type: _,
@@ -82,6 +90,10 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
                 )?;
             }
         }
+        // Far too many entries would need to be present.
+        #[allow(clippy::cast_precision_loss)]
+        let temp_progress = i as f64 / num_manifests as f64;
+        *progress.lock()? = temp_progress;
     }
     archive.append_file(
         meta_backup_dir
@@ -103,10 +115,13 @@ pub fn export_backup(backup_id: &OsStr, passwd: &str, target: &Path) -> Result<(
 }
 /// Unpacks an export into the store. The tar's salt has to match this machine's, or
 /// this machine has to have none yet. No password needed, it's all still encrypted.
-pub fn import_backup(tar_path: &Path) -> Result<(), Error> {
+pub fn import_backup(tar_path: &Path, progress: &Mutex<f64>) -> Result<(), Error> {
     let mut archive_salt = None;
-    for entry in tar::Archive::new(File::open(tar_path)?).entries()? {
-        let mut entry = entry?;
+    let mut tar_something = tar::Archive::new(File::open(tar_path)?);
+    let entries: Vec<Result<Entry<File>, std::io::Error>> = tar_something.entries()?.collect();
+    let num_entries = entries.len();
+    for (i, entry) in entries.into_iter().enumerate() {
+        let mut entry = entry.map_err(|e| e)?;
         if entry.path()? == Path::new("salt") {
             if archive_salt.is_some() {
                 return Err(Error::InvalidFile);
@@ -115,6 +130,10 @@ pub fn import_backup(tar_path: &Path) -> Result<(), Error> {
             entry.read_to_end(&mut bytes)?;
             archive_salt = Some(parse_salt(&bytes)?);
         }
+        // Far too many entries would need to be present.
+        #[allow(clippy::cast_precision_loss)]
+        let temp_progress = i as f64 / num_entries as f64;
+        *progress.lock()? = temp_progress;
     }
     let archive_salt = archive_salt.ok_or(Error::InvalidFile)?;
     if read_salt()?.is_some_and(|ours| ours != archive_salt) {

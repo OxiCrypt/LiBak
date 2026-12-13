@@ -127,12 +127,14 @@ Import looks for exactly one `salt` in the tar. If this machine already has a sa
 
 ### Prune (`prune_backups_since` in `prune.rs`)
 
-You give it a cutoff time and a password. Every backup made before the cutoff gets pruned, everything at or after it is kept.
+You give it a cutoff time and a password. Every backup made before the cutoff that opens with that password gets pruned, and it tells you how many that was. Backups with a different password are left completely alone, and their chunks are safe too, since a different password means a different key so they never shared any.
 
-1. Read every `meta`. Old backups go in the prune list and their `meta` folder is deleted right away, new ones go in the keep list.
-2. Decrypt every manifest of the pruned backups, collect every chunk id they use, then delete their manifests.
-3. Decrypt every manifest of the kept backups and take their chunk ids OUT of that set, since those chunks are still needed.
-4. Whatever is left in the set is only used by pruned backups, so those chunk files get deleted.
+1. Try the password on every backup's `test`. If it doesn't decrypt, skip that backup.
+2. Read the `meta` of the ones that did. Old backups go in the prune list and their `meta` folder is deleted right away, new ones go in the keep list.
+3. If nothing is old enough it stops here. If the password didn't open anything at all you get `InvalidPasswordPrune`, so a typo says so instead of pretending it worked.
+4. Decrypt every manifest of the pruned backups, collect every chunk id they use, then delete their manifests.
+5. Decrypt every manifest of the kept backups and take their chunk ids OUT of that set, since those chunks are still needed.
+6. Whatever is left in the set is only used by pruned backups, so those chunk files get deleted.
 
 If the machine has no salt there's nothing to prune and it just returns.
 
@@ -148,7 +150,9 @@ Reads every `meta` and shows the backups newest first. Any backup whose `meta` c
 
 `ui/app.slint` is the window, `src/gui.rs` is the glue. The Slint file declares callbacks like `start-backup` or `start-prune`, and `gui.rs` hooks a Rust function to each one with `ui.on_...`.
 
-Every action works the same way. The handler checks the input on the UI thread, sets `busy` so the buttons disable and the progress bar shows up, then starts a worker thread that calls the backend. When it's done, the result is sent back with `upgrade_in_event_loop`, because Slint stuff can only be touched from the UI thread. Then the backup list refreshes if needed and a message shows at the bottom.
+Every action works the same way. The handler checks the input on the UI thread, sets `busy` so the buttons disable and the bar at the bottom shows up, then starts a worker thread that calls the backend. When it's done, the result is sent back with `upgrade_in_event_loop`, because Slint stuff can only be touched from the UI thread. Then the backup list refreshes if needed and a message shows at the bottom.
+
+Backup, restore and prune take a `&Mutex<f64>` and write how far along they are into it. It goes from 0 to 1, and 2.0 is a magic number that means "Finalizing...", for the stuff at the end that doesn't count itself (writing manifests, checking folders after a restore, deleting chunks). Backup and restore count items, not bytes, so one giant file will sit at the same percent for a while. On the GUI side `track_progress` makes the mutex and starts a timer that copies it into the window every 100 ms, and `stop_progress` kills the timer and sets it back to -1. Anything below 0 means the action doesn't report progress (export, import, salt), so you just get the bar sliding back and forth.
 
 Errors are turned into normal sentences by `describe()` in `gui.rs`, so every `Error` variant needs a line there or it won't compile.
 
@@ -165,14 +169,18 @@ Stuff that is the way it is right now, on purpose or not:
 - `meta` isn't authenticated. Someone with write access to the store can rename a backup or change its time, and changing the time can make prune delete it.
 - The version number in `meta` is written (it's 0) but nothing reads it yet.
 - Changing the Argon2 settings breaks every backup made with the old ones, since the key comes out different. There's nothing to migrate old backups yet.
-- Prune decrypts every kept backup to see which chunks are still used, so all your backups need the same password or prune fails.
 - Prune isn't crash safe. If it dies halfway you can end up with leftover chunks or manifests with no `meta`. Crash safety is for nerds.
-- A manifest file shorter than 24 bytes makes prune panic instead of returning an error.
 - Export builds the whole `.tar` in memory before writing it, so exporting a huge backup needs that much RAM.
 - On Windows, symlinks are skipped on restore if you don't have permission to make them.
 
 ## Tests and CI
 
-`src/backend/tests.rs` has `round_trip`, which backs up a temp folder (with a nested folder, a symlink and an excluded file) and restores it, and `manifest_round_trip` (Linux only), which writes and reads manifests, checks that the wrong key fails, and checks that flipping the index byte gets caught.
+`src/backend/tests.rs` has three:
+
+- `round_trip` backs up a temp folder (with a nested folder, a symlink and an excluded file) and restores it.
+- `manifest_round_trip` writes and reads manifests, checks that the wrong key fails, and checks that flipping the index byte gets caught.
+- `full_round_trip` is the real thing, it calls `full_backup` and `full_restore` the same way the GUI does and checks that what comes out matches what went in, minus the exclusions.
+
+The last two are Linux only, because they point the store at a temp folder with `XDG_DATA_HOME`. They share a lock so they don't change it under each other.
 
 CI (`.github/workflows/ci.yml`) runs `cargo test` and `cargo clippy -- -D warnings` inside `nix develop`, with clippy pedantic turned on in `main.rs`. `build.yml` builds the Windows and macOS release binaries when a `v*` tag is pushed. To build locally, use `nix develop` first, otherwise fontconfig is missing and the build fails.
