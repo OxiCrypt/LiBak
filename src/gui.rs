@@ -392,11 +392,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ui.set_busy(true);
             show_message(&ui, "", false);
             let weak = weak.clone();
+            let progress = track_progress(&ui);
             thread::spawn(move || {
-                let result = export_backup(&id, &password, &target);
+                let result = export_backup(&id, &password, &target, &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
+                    stop_progress(&ui);
                     match result {
                         Ok(()) => show_message(&ui, "Export finished.", false),
                         Err(e) => show_message(&ui, describe(&e), true),
@@ -418,10 +420,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ui.set_busy(true);
             show_message(&ui, "", false);
             let weak = weak.clone();
+            let progress = track_progress(&ui);
             thread::spawn(move || {
-                let result = import_backup(&path);
+                let result = import_backup(&path, &progress);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);
+                    stop_progress(&ui);
                     match result {
                         Ok(()) => {
                             refresh(&ui);
