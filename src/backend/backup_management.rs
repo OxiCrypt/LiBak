@@ -72,7 +72,7 @@ pub fn export_backup(
             }
             Manifest::File { path, chunks } => {
                 for chunk in chunks {
-                    let chunk_file = chunk_path()?.join(id_to_name(&chunk));
+                    let chunk_file = chunk_path()?.join(id_to_name(chunk));
                     archive.append_file(
                         chunk_file
                             .strip_prefix(libak_path()?)
@@ -117,11 +117,11 @@ pub fn export_backup(
 /// this machine has to have none yet. No password needed, it's all still encrypted.
 pub fn import_backup(tar_path: &Path, progress: &Mutex<f64>) -> Result<(), Error> {
     let mut archive_salt = None;
-    let mut tar_something = tar::Archive::new(File::open(tar_path)?);
-    let entries: Vec<Result<Entry<File>, std::io::Error>> = tar_something.entries()?.collect();
+    let mut tarchive = tar::Archive::new(File::open(tar_path)?);
+    let entries: Vec<Result<Entry<File>, std::io::Error>> = tarchive.entries()?.collect();
     let num_entries = entries.len();
     for (i, entry) in entries.into_iter().enumerate() {
-        let mut entry = entry.map_err(|e| e)?;
+        let mut entry = entry?;
         if entry.path()? == Path::new("salt") {
             if archive_salt.is_some() {
                 return Err(Error::InvalidFile);

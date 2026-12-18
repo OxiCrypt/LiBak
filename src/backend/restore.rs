@@ -112,6 +112,8 @@ pub(super) fn restore(
                 }
             }
         }
+        // unreasonable impossible amount of entries in one dir for this to matter
+        #[allow(clippy::cast_precision_loss)]
         let temp_progress = i as f64 / manifests.len() as f64;
         *progress.lock()? = temp_progress;
     }
