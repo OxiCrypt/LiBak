@@ -313,6 +313,8 @@ export component AppWindow inherits Window {
     callback start-prune(string, string);
     // Deleting is permanent, so the button needs a second click.
     property <bool> confirming-prune;
+    // Set on first launch (no salt on this machine yet); hidden once dismissed.
+    in-out property <bool> show-salt-warning;
 
     VerticalLayout {
         // Title and tabs
@@ -746,6 +748,60 @@ export component AppWindow inherits Window {
                 color: root.message-is-error ? Theme.err : Theme.ok;
                 font-size: 13px;
                 wrap: word-wrap;
+            }
+        }
+    }
+
+    // First-launch salt warning: a modal over everything, so it can't be missed.
+    if root.show-salt-warning: Rectangle {
+        background: #000000b0;
+        // swallow clicks so nothing underneath can be used
+        TouchArea { }
+        Rectangle {
+            width: min(parent.width - 40px, 440px);
+            height: modal-box.preferred-height;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.accent;
+            border-radius: 8px;
+            modal-box := VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+                Text {
+                    text: "Import your salt first";
+                    color: Theme.accent;
+                    font-size: 20px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "If you have used LiBak on another machine, export its salt from the Salt page there and import it here before you make your first backup.";
+                    color: Theme.text;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Skip this and backups from your other machine can never be imported here.";
+                    color: Theme.err;
+                    font-size: 14px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn {
+                        text: "This is my first machine";
+                        clicked => { root.show-salt-warning = false; }
+                    }
+                    Btn {
+                        text: "Import salt";
+                        primary: true;
+                        clicked => {
+                            root.show-salt-warning = false;
+                            root.page = 3;
+                        }
+                    }
+                }
             }
         }
     }

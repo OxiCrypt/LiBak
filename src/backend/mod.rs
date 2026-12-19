@@ -44,7 +44,7 @@ pub(crate) use prune::prune_backups_since;
 pub(crate) use restore::full_restore;
 #[cfg(test)]
 use restore::restore;
-pub(crate) use salt::{export_salt, import_salt};
+pub(crate) use salt::{export_salt, has_salt, import_salt};
 #[cfg(test)]
 mod tests;
 /// Encrypted into each backup's `test` file. If it decrypts, the password is right.

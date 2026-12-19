@@ -47,6 +47,11 @@ pub(super) fn read_salt() -> Result<Option<Salt>, Error> {
     Ok(Some(parse_salt(&fs::read(path)?)?))
 }
 
+/// Whether this machine already has a salt, i.e. it is not a first launch.
+pub(crate) fn has_salt() -> bool {
+    matches!(read_salt(), Ok(Some(_)))
+}
+
 /// The store's salt, creating it on first use.
 pub(super) fn get_or_create_salt() -> Result<Salt, Error> {
     if let Some(salt) = read_salt()? {

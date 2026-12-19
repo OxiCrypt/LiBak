@@ -23,7 +23,7 @@ use crate::{
     AppWindow, BackupItem, Error,
     backend::{
         BackupSummary, export_backup, export_salt, full_backup, full_restore, import_backup,
-        import_salt, list_backups, prune_backups_since,
+        has_salt, import_salt, list_backups, prune_backups_since,
     },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -226,6 +226,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     });
 
     ui.set_can_browse(cfg!(feature = "file-picker"));
+    ui.set_show_salt_warning(!has_salt());
     // Async on purpose: macOS only allows native dialogs on the main thread, and the
     // async API hands the dialog to it while the UI keeps running. A cancelled or
     // unavailable dialog (e.g. no portal on Linux) just does nothing; typing a path
