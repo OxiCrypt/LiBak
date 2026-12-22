@@ -22,8 +22,8 @@
 use crate::{
     AppWindow, BackupItem, Error,
     backend::{
-        BackupSummary, export_backup, export_salt, full_backup, full_restore, import_backup,
-        has_salt, import_salt, list_backups, prune_backups_since,
+        BackupSummary, export_backup, export_salt, full_backup, full_restore, has_salt,
+        import_backup, import_salt, list_backups, prune_backups_since,
     },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -103,6 +103,7 @@ fn describe(e: &Error) -> String {
         }
         Error::Io(io) => format!("File error: {io}"),
         Error::Argon2(_) => "Couldn't derive a key from the password.".into(),
+        Error::Locked => "Another instance of LiBak or another program is using the internal store and the operation cannot proceed. Try again later.".into(),
         Error::Postcard(_)
         | Error::ContentDefinedChunking(_)
         | Error::MysteriousStringConversionError
@@ -506,7 +507,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let weak = weak.clone();
             let progress = track_progress(&ui);
             thread::spawn(move || {
-                let result = prune_backups_since(cutoff, &password, &progress);
+                let result = prune_backups_since(cutoff, &[password.as_str()], &progress);
                 drop(password);
                 _ = weak.upgrade_in_event_loop(move |ui| {
                     ui.set_busy(false);

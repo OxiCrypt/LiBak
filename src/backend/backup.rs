@@ -33,6 +33,7 @@ use crate::{
     Key,
     backend::{
         common::{chunk_path, libak_path, meta_path},
+        lock::lock_shared,
         manifest_store::{dir_checkup, write_manifests},
         pass_to_key,
         salt::get_or_create_salt,
@@ -154,6 +155,7 @@ pub(crate) fn full_backup(
     exclude: &[&Path],
     progress: &Mutex<f64>,
 ) -> Result<BackupId, Error> {
+    let _lock = lock_shared()?;
     dir_checkup()?;
     *progress.lock()? = 0.0;
     let mut new_exclude = Vec::new();

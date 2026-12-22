@@ -19,6 +19,7 @@
 //! Deleting old backups and the chunks only they used.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs::{self, DirEntry, remove_dir_all};
 use std::io::Read;
 use std::sync::Mutex;
@@ -26,35 +27,49 @@ use std::time::UNIX_EPOCH;
 use std::{fs::File, fs::read_dir, time};
 
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
+use zeroize::Zeroizing;
 
-use crate::Error::InvariantsFailed;
 use crate::backend::common::{chunk_path, manifest_path, meta_path};
+use crate::backend::lock::lock_chunks;
 use crate::backend::manifest_store::read_manifests;
 use crate::backend::salt::read_salt;
-use crate::backend::types::{Manifest, id_to_name};
-use crate::{BackupMetadata, Error};
-
+use crate::backend::types::{Manifest, id_to_name, name_to_id};
+use crate::{
+    BackupMetadata,
+    Error::{self, InvariantsFailed},
+};
+struct BackupFolderWithKey {
+    backup: OsString,
+    key: usize,
+}
 /// Deletes every backup made before `since` that opens with `pass`, and every chunk
 /// that only those backups used. Backups with a different password are left alone.
 /// Does nothing if there's no salt, and returns `InvalidPasswordPrune` if no backup
-/// opens with `pass`. Reports how far along it is through `progress`.
+/// opens with any of the passwords in `passwords` and it is not going to prune orphans.
+/// Reports how far along it is through `progress`.
+/// Uses multiple passwords for the sake of being able to prune orphans after a crashed backup.
 pub fn prune_backups_since(
     since: time::SystemTime,
-    pass: &str,
+    passwords: &[&str],
     progress: &Mutex<f64>,
 ) -> Result<u64, Error> {
+    let _lock = lock_chunks()?;
     *progress.lock()? = 0.0;
-    let key = crate::backend::pass_to_key(
-        pass,
-        &match read_salt()? {
-            Some(o) => o,
-            None => return Ok(0),
-        },
-    )?;
+    let mut keys = Zeroizing::new(Vec::with_capacity(passwords.len()));
+    for pass in passwords {
+        keys.push(crate::backend::pass_to_key(
+            pass,
+            &match read_salt()? {
+                Some(o) => o,
+                None => return Ok(0),
+            },
+        )?);
+    }
     let mut backup_ids_to_prune = Vec::new();
     let mut backup_ids_live = Vec::new();
     let meta_dir_entries: Vec<DirEntry> = read_dir(meta_path()?)?.collect::<Result<_, _>>()?;
     let dir_entries_cnt = meta_dir_entries.len();
+    let mut safe_delete = true;
     for (i, metadata_folder) in meta_dir_entries.iter().enumerate() {
         let mut meta_file = File::open(metadata_folder.path().join("meta"))?;
         let mut pass_test_file = File::open(metadata_folder.path().join("test"))?;
@@ -62,46 +77,57 @@ pub fn prune_backups_since(
         let mut nonce_internal = [0u8; 24];
         pass_test_file.read_exact(&mut nonce_internal)?;
         pass_test_file.read_to_end(&mut pass_test_vec)?;
-        let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
-        if cipher
-            .decrypt_in_place(&XNonce::from(nonce_internal), &[], &mut pass_test_vec)
-            .is_err()
-        {
-            continue;
+        let mut has_succeeded = false;
+        for (j, key) in keys.iter().enumerate() {
+            let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
+            if cipher
+                .decrypt_in_place(&XNonce::from(nonce_internal), &[], &mut pass_test_vec)
+                .is_err()
+            {
+                continue;
+            }
+            has_succeeded = true;
+            let mut metadata = Vec::new();
+            meta_file.read_to_end(&mut metadata)?;
+            let metadata = postcard::from_bytes::<BackupMetadata>(&metadata)?;
+            if (UNIX_EPOCH + metadata.time).duration_since(since).is_ok() {
+                backup_ids_live.push(BackupFolderWithKey {
+                    backup: metadata_folder
+                        .path()
+                        .file_name()
+                        .ok_or(InvariantsFailed)?
+                        .to_os_string(),
+                    key: j,
+                });
+            } else {
+                backup_ids_to_prune.push(BackupFolderWithKey {
+                    backup: metadata_folder
+                        .path()
+                        .file_name()
+                        .ok_or(InvariantsFailed)?
+                        .to_os_string(),
+                    key: j,
+                });
+                fs::remove_dir_all(metadata_folder.path())?;
+            }
+            break;
         }
-        let mut metadata = Vec::new();
-        meta_file.read_to_end(&mut metadata)?;
-        let metadata = postcard::from_bytes::<BackupMetadata>(&metadata)?;
-        if (UNIX_EPOCH + metadata.time).duration_since(since).is_ok() {
-            backup_ids_live.push(
-                metadata_folder
-                    .path()
-                    .file_name()
-                    .ok_or(InvariantsFailed)?
-                    .to_os_string(),
-            );
-        } else {
-            backup_ids_to_prune.push(
-                metadata_folder
-                    .path()
-                    .file_name()
-                    .ok_or(InvariantsFailed)?
-                    .to_os_string(),
-            );
-            fs::remove_dir_all(metadata_folder.path())?;
+        if !has_succeeded {
+            safe_delete = false;
         }
         // unreasonable impossible amount of entries in one dir for this to matter
         #[allow(clippy::cast_precision_loss)]
         let progress_temp = (i as f64 / dir_entries_cnt as f64) / 2.0;
         *progress.lock()? = progress_temp;
     }
-    if backup_ids_to_prune.is_empty() {
+    if backup_ids_to_prune.is_empty() && !safe_delete {
         if backup_ids_live.is_empty() {
             return Err(Error::InvalidPasswordPrune);
         }
         return Ok(0);
     }
     *progress.lock()? = 0.5;
+    let mut chunks_to_keep = HashSet::new();
     let mut chunks_to_remove = HashSet::new();
     for i in 0..2 {
         for (j, backup_dir) in if i == 0 {
@@ -112,7 +138,7 @@ pub fn prune_backups_since(
         .iter()
         .enumerate()
         {
-            for manifest in read_manifests(backup_dir, &key)? {
+            for manifest in read_manifests(&backup_dir.backup, &keys[backup_dir.key])? {
                 match manifest {
                     Manifest::Directory {
                         path: _,
@@ -128,6 +154,7 @@ pub fn prune_backups_since(
                             if i == 0 {
                                 chunks_to_remove.insert(id);
                             } else {
+                                chunks_to_keep.insert(id);
                                 chunks_to_remove.remove(&id);
                             }
                         }
@@ -146,13 +173,29 @@ pub fn prune_backups_since(
                 + if i == 0 { 0.0 } else { 0.25 };
             *progress.lock()? = progress_temp;
             if i == 0 {
-                remove_dir_all(manifest_path()?.join(backup_dir))?;
+                remove_dir_all(manifest_path()?.join(&backup_dir.backup))?;
             }
         }
     }
     *progress.lock()? = 2.0;
-    for chunk in chunks_to_remove {
-        fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
+    if safe_delete {
+        for chunk in read_dir(chunk_path()?)? {
+            let chunk = chunk?;
+            if !chunks_to_keep.contains(&if let Some(o) =
+                name_to_id(chunk.path().file_name().ok_or(InvariantsFailed)?)
+            {
+                o
+            } else {
+                fs::remove_file(chunk.path())?;
+                continue;
+            }) {
+                fs::remove_file(chunk.path())?;
+            }
+        }
+    } else {
+        for chunk in chunks_to_remove {
+            fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
+        }
     }
     Ok(backup_ids_to_prune.len() as u64)
 }

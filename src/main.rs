@@ -22,7 +22,10 @@
 #![allow(clippy::too_many_lines)]
 /// Written into every `meta`. Nothing reads it yet.
 const VERSION: u64 = 0;
-use std::time::Duration;
+use std::{
+    fs::TryLockError::{self, WouldBlock},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -99,6 +102,8 @@ pub enum Error {
     TimeIsBroken,
     /// Poison has occured, and the Mutex is no longer safe.
     Poison,
+    /// A lock has already been claimed and it is not safe to continue.
+    Locked,
 }
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {
@@ -128,6 +133,14 @@ impl From<chacha20poly1305::Error> for Error {
 impl<T> From<std::sync::PoisonError<T>> for Error {
     fn from(_: std::sync::PoisonError<T>) -> Self {
         Self::Poison
+    }
+}
+impl From<TryLockError> for Error {
+    fn from(value: TryLockError) -> Self {
+        match value {
+            std::fs::TryLockError::Error(e) => e.into(),
+            WouldBlock => Error::Locked,
+        }
     }
 }
 fn main() -> Result<(), slint::PlatformError> {

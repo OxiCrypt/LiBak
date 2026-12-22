@@ -23,6 +23,7 @@ mod backup_management;
 mod chunking;
 mod common;
 mod list;
+mod lock;
 mod manifest_store;
 mod passwd;
 mod prune;

@@ -15,6 +15,7 @@ use crate::{
     Error::{self, InvariantsFailed},
     backend::{
         common::{chunk_path, libak_path, manifest_path, meta_path},
+        lock::lock_shared,
         manifest_store::{dir_checkup, read_manifests},
         passwd::pass_to_key,
         salt::{parse_salt, read_salt, salt_path},
@@ -116,6 +117,7 @@ pub fn export_backup(
 /// Unpacks an export into the store. The tar's salt has to match this machine's, or
 /// this machine has to have none yet. No password needed, it's all still encrypted.
 pub fn import_backup(tar_path: &Path, progress: &Mutex<f64>) -> Result<(), Error> {
+    let _lock = lock_shared()?;
     let mut archive_salt = None;
     let mut tarchive = tar::Archive::new(File::open(tar_path)?);
     let entries: Vec<Result<Entry<File>, std::io::Error>> = tarchive.entries()?.collect();
