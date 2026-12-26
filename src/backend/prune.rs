@@ -84,6 +84,7 @@ pub fn prune_backups_since(
         let mut pass_test_vec = Vec::new();
         let mut nonce_internal = [0u8; 24];
         let Ok(()) = pass_test_file.read_exact(&mut nonce_internal) else {
+            safe_delete = false;
             continue;
         };
         pass_test_file.read_to_end(&mut pass_test_vec)?;
