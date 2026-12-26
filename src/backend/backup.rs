@@ -175,6 +175,7 @@ pub(crate) fn full_backup(
             .duration_since(UNIX_EPOCH)
             .map_err(|_| /* 1970 was a while back */ InvariantsFailed)?,
         name: name.to_string(),
+        trusted: crate::Trusted::Verifiable,
     };
     let size = postcard::serialize_with_flavor::<BackupMetadata, postcard::ser_flavors::Size, usize>(
         &metadata,
@@ -184,6 +185,7 @@ pub(crate) fn full_backup(
     data.extend(std::iter::repeat_n(0, size));
     postcard::to_slice(&metadata, data.as_mut_slice())?;
     meta_file.write_all(&data)?;
+    meta_file.write_all(blake3::keyed_hash(&key.0, &data).as_slice())?;
     let mut passwd_check_file =
         File::create(meta_path()?.join(id_to_name(&backup_id)).join("test"))?;
     let nonce_internal: [u8; 24] = random();

@@ -22,6 +22,7 @@ mod backup;
 mod backup_management;
 mod chunking;
 mod common;
+mod compat;
 mod list;
 mod lock;
 mod manifest_store;
@@ -35,6 +36,7 @@ mod types;
 use backup::backup;
 pub(crate) use backup::full_backup;
 pub(crate) use backup_management::{export_backup, import_backup};
+pub(crate) use compat::upgrade_all_with_pass;
 pub(crate) use list::{BackupSummary, list_backups};
 #[cfg(test)]
 use manifest_store::read_manifests;

@@ -311,6 +311,14 @@ export component AppWindow inherits Window {
 
     // Prune page: days to keep, password
     callback start-prune(string, string);
+
+    // Upgrade page: password. Upgrading vouches for the current dates, so it needs a second click.
+    callback start-upgrade(string);
+    property <bool> confirming-upgrade;
+    // Some backups predate verified dates; pruning stops and asks before trusting them.
+    in-out property <bool> legacy-prompt;
+    callback confirm-legacy-prune();
+    callback cancel-legacy-prune();
     // Deleting is permanent, so the button needs a second click.
     property <bool> confirming-prune;
     // Set on first launch (no salt on this machine yet); hidden once dismissed.
@@ -358,6 +366,15 @@ export component AppWindow inherits Window {
                     clicked => {
                         root.page = 4;
                         root.confirming-prune = false;
+                        root.cancel-legacy-prune();
+                    }
+                }
+                Tab {
+                    text: "Upgrade";
+                    active: root.page == 5;
+                    clicked => {
+                        root.page = 5;
+                        root.confirming-upgrade = false;
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -695,17 +712,17 @@ export component AppWindow inherits Window {
                 Label { text: "Delete backups older than (days)"; }
                 prune-days := Field {
                     placeholder: "30";
-                    enabled: !root.busy;
+                    enabled: !root.busy && !root.legacy-prompt;
                     changed text => { root.confirming-prune = false; }
                 }
                 Label { text: "Password"; }
                 prune-pw := Field {
                     password: true;
                     placeholder: "Password";
-                    enabled: !root.busy;
+                    enabled: !root.busy && !root.legacy-prompt;
                 }
                 Rectangle { height: 8px; }
-                HorizontalLayout {
+                if !root.legacy-prompt: HorizontalLayout {
                     alignment: start;
                     spacing: 8px;
                     Btn {
@@ -725,6 +742,66 @@ export component AppWindow inherits Window {
                     if root.confirming-prune: Btn {
                         text: "Cancel";
                         clicked => { root.confirming-prune = false; }
+                    }
+                }
+                if root.legacy-prompt: VerticalLayout {
+                    spacing: 8px;
+                    Hint {
+                        text: "Backups with verifiable dates were pruned as normal. Some others were kept because they were made by an older version of LiBak, so their dates can't be verified. Anyone who can edit your backup folder could make a backup look older than it is, and it would be deleted. Continue only if you trust everyone with access to this computer's backup folder, or cancel and use the Upgrade tab.";
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Btn {
+                            text: "Continue anyway";
+                            primary: true;
+                            enabled: !root.busy;
+                            clicked => { root.confirm-legacy-prune(); }
+                        }
+                        Btn {
+                            text: "Cancel";
+                            clicked => { root.cancel-legacy-prune(); }
+                        }
+                    }
+                }
+            }
+            if root.page == 5: VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                alignment: start;
+
+                Hint {
+                    text: "Backups made by an older version of LiBak have dates that can't be verified. Upgrading adds protection against tampering, so pruning can trust them from then on. It vouches for the dates exactly as they are now, so only do this if you trust everyone who has had access to your backup folder. Only backups that open with the password below are upgraded.";
+                }
+                Rectangle { height: 6px; }
+                Label { text: "Password"; }
+                upgrade-pw := Field {
+                    password: true;
+                    placeholder: "Password";
+                    enabled: !root.busy;
+                    changed text => { root.confirming-upgrade = false; }
+                }
+                Rectangle { height: 8px; }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Btn {
+                        text: root.confirming-upgrade ? "Yes, upgrade them" : "Upgrade old backups";
+                        primary: true;
+                        enabled: !root.busy && upgrade-pw.text != "";
+                        clicked => {
+                            if (root.confirming-upgrade) {
+                                root.confirming-upgrade = false;
+                                root.start-upgrade(upgrade-pw.text);
+                                upgrade-pw.text = "";
+                            } else {
+                                root.confirming-upgrade = true;
+                            }
+                        }
+                    }
+                    if root.confirming-upgrade: Btn {
+                        text: "Cancel";
+                        clicked => { root.confirming-upgrade = false; }
                     }
                 }
             }

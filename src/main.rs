@@ -20,8 +20,8 @@
 #![warn(clippy::pedantic)]
 // The stupidest clippy lint, mixed in with some of the best.
 #![allow(clippy::too_many_lines)]
-/// Written into every `meta`. Nothing reads it yet.
-const VERSION: u64 = 0;
+/// Written into every `meta`. Used now for metadata auth.
+const VERSION: u64 = 1;
 use std::{
     fs::TryLockError::{self, WouldBlock},
     time::Duration,
@@ -36,10 +36,33 @@ mod theme;
 /// The key that comes out of the password. Zeroized when dropped.
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Key([u8; 32]);
+/// Is this Metadata trusted or not?
+#[derive(Serialize, Deserialize)]
+pub enum Trusted {
+    Verifiable,
+    NoHash,
+}
 /// What's in a backup's `meta` file. NOT encrypted, because the list has to show up
 /// before you type a password.
 #[derive(Serialize, Deserialize)]
 pub struct BackupMetadata {
+    version: u64,
+    name: String,
+    time: Duration,
+    trusted: Trusted,
+}
+impl From<BackupMetadataZero> for BackupMetadata {
+    fn from(value: BackupMetadataZero) -> Self {
+        Self {
+            version: value.version,
+            name: value.name,
+            time: value.time,
+            trusted: Trusted::NoHash,
+        }
+    }
+}
+#[derive(Serialize, Deserialize)]
+pub struct BackupMetadataZero {
     version: u64,
     name: String,
     time: Duration,
@@ -104,6 +127,12 @@ pub enum Error {
     Poison,
     /// A lock has already been claimed and it is not safe to continue.
     Locked,
+    /// This is an old, unauthenticated, unverifiable piece of metadata
+    InsecureMetadata,
+    /// This Metadata has an invalid Version
+    InvalidVersion,
+    /// The Metadata is too short
+    TooShort,
 }
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {

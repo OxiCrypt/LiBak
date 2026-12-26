@@ -23,7 +23,7 @@ use crate::{
     AppWindow, BackupItem, Error,
     backend::{
         BackupSummary, export_backup, export_salt, full_backup, full_restore, has_salt,
-        import_backup, import_salt, list_backups, prune_backups_since,
+        import_backup, import_salt, list_backups, prune_backups_since, upgrade_all_with_pass,
     },
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -104,6 +104,15 @@ fn describe(e: &Error) -> String {
         Error::Io(io) => format!("File error: {io}"),
         Error::Argon2(_) => "Couldn't derive a key from the password.".into(),
         Error::Locked => "Another instance of LiBak or another program is using the internal store and the operation cannot proceed. Try again later.".into(),
+        Error::InsecureMetadata => {
+            "Some backups are from an older version of LiBak, so their dates can't be verified.".into()
+        }
+        Error::InvalidVersion => {
+            "A backup was made by a newer version of LiBak than this one. Update LiBak to use it.".into()
+        }
+        Error::TooShort => {
+            "A backup's information file is cut short, probably by an interrupted backup or damaged disk. It can't be read.".into()
+        }
         Error::Postcard(_)
         | Error::ContentDefinedChunking(_)
         | Error::MysteriousStringConversionError
@@ -166,6 +175,47 @@ thread_local! {
 thread_local! {
     /// Copies the running action's progress into the window a few times a second.
     static PROGRESS_TIMER: slint::Timer = slint::Timer::default();
+}
+
+thread_local! {
+    /// A prune that stopped because some backups' dates can't be verified, waiting for
+    /// the user to say whether to go ahead. Only ever touched on the UI thread.
+    static PENDING_PRUNE: RefCell<Option<(Zeroizing<String>, SystemTime)>> =
+        const { RefCell::new(None) };
+}
+
+/// Runs a prune on a worker thread. If it refuses because of unverifiable metadata and
+/// `trust_legacy` is off, it keeps the password and asks the user instead of failing.
+fn run_prune(ui: &AppWindow, cutoff: SystemTime, password: Zeroizing<String>, trust_legacy: bool) {
+    ui.set_busy(true);
+    show_message(ui, "", false);
+    let weak = ui.as_weak();
+    let progress = track_progress(ui);
+    thread::spawn(move || {
+        let result = prune_backups_since(cutoff, &[password.as_str()], &progress, trust_legacy);
+        _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_busy(false);
+            stop_progress(&ui);
+            match result {
+                Ok(deleted) => {
+                    refresh(&ui);
+                    let message = match deleted {
+                        0 => "No backups were old enough to delete.".into(),
+                        1 => "Deleted 1 old backup.".into(),
+                        n => format!("Deleted {n} old backups."),
+                    };
+                    show_message(&ui, message, false);
+                }
+                Err(Error::InsecureMetadata) if !trust_legacy => {
+                    // Everything with a verifiable date was already pruned, so the list changed.
+                    refresh(&ui);
+                    PENDING_PRUNE.with(|p| *p.borrow_mut() = Some((password, cutoff)));
+                    ui.set_legacy_prompt(true);
+                }
+                Err(e) => show_message(&ui, describe(&e), true),
+            }
+        });
+    });
 }
 
 /// Starts showing progress. Hand the returned value to the backend, and call
@@ -486,6 +536,36 @@ pub fn run() -> Result<(), slint::PlatformError> {
         }
     });
 
+    ui.on_start_upgrade({
+        let weak = ui.as_weak();
+        move |password| {
+            let Some(ui) = weak.upgrade() else { return };
+            let password = Zeroizing::new(password.to_string());
+            ui.set_busy(true);
+            show_message(&ui, "", false);
+            let weak = weak.clone();
+            thread::spawn(move || {
+                let result = upgrade_all_with_pass(password.as_str());
+                drop(password);
+                _ = weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_busy(false);
+                    match result {
+                        Ok(upgraded) => {
+                            refresh(&ui);
+                            let message = match upgraded {
+                                0 => "Nothing to upgrade. Either every backup that opens with that password is already upgraded, or the password didn't open any.".into(),
+                                1 => "Upgraded 1 backup.".into(),
+                                n => format!("Upgraded {n} backups."),
+                            };
+                            show_message(&ui, message, false);
+                        }
+                        Err(e) => show_message(&ui, describe(&e), true),
+                    }
+                });
+            });
+        }
+    });
+
     ui.on_start_prune({
         let weak = ui.as_weak();
         move |days, password| {
@@ -502,30 +582,27 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 show_message(&ui, "Enter a whole number of days, 1 or more.", true);
                 return;
             };
-            ui.set_busy(true);
-            show_message(&ui, "", false);
-            let weak = weak.clone();
-            let progress = track_progress(&ui);
-            thread::spawn(move || {
-                let result = prune_backups_since(cutoff, &[password.as_str()], &progress);
-                drop(password);
-                _ = weak.upgrade_in_event_loop(move |ui| {
-                    ui.set_busy(false);
-                    stop_progress(&ui);
-                    match result {
-                        Ok(deleted) => {
-                            refresh(&ui);
-                            let message = match deleted {
-                                0 => "No backups were old enough to delete.".into(),
-                                1 => "Deleted 1 old backup.".into(),
-                                n => format!("Deleted {n} old backups."),
-                            };
-                            show_message(&ui, message, false);
-                        }
-                        Err(e) => show_message(&ui, describe(&e), true),
-                    }
-                });
-            });
+            run_prune(&ui, cutoff, password, false);
+        }
+    });
+
+    ui.on_confirm_legacy_prune({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_legacy_prompt(false);
+            if let Some((password, cutoff)) = PENDING_PRUNE.with(|p| p.borrow_mut().take()) {
+                run_prune(&ui, cutoff, password, true);
+            }
+        }
+    });
+
+    ui.on_cancel_legacy_prune({
+        let weak = ui.as_weak();
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            ui.set_legacy_prompt(false);
+            PENDING_PRUNE.with(|p| p.borrow_mut().take());
         }
     });
 

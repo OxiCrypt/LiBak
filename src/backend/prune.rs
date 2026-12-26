@@ -29,15 +29,14 @@ use std::{fs::File, fs::read_dir, time};
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 use zeroize::Zeroizing;
 
+use crate::Error::{self, InvariantsFailed};
+use crate::Trusted;
 use crate::backend::common::{chunk_path, manifest_path, meta_path};
+use crate::backend::compat;
 use crate::backend::lock::lock_chunks;
 use crate::backend::manifest_store::read_manifests;
 use crate::backend::salt::read_salt;
 use crate::backend::types::{Manifest, id_to_name, name_to_id};
-use crate::{
-    BackupMetadata,
-    Error::{self, InvariantsFailed},
-};
 struct BackupFolderWithKey {
     backup: OsString,
     key: usize,
@@ -48,10 +47,12 @@ struct BackupFolderWithKey {
 /// opens with any of the passwords in `passwords` and it is not going to prune orphans.
 /// Reports how far along it is through `progress`.
 /// Uses multiple passwords for the sake of being able to prune orphans after a crashed backup.
+/// If insecure metadata is found, it is not pruned for safety and triggers the safety, returning Error.
 pub fn prune_backups_since(
     since: time::SystemTime,
     passwords: &[&str],
     progress: &Mutex<f64>,
+    trust_legacy: bool,
 ) -> Result<u64, Error> {
     let _lock = lock_chunks()?;
     *progress.lock()? = 0.0;
@@ -70,6 +71,7 @@ pub fn prune_backups_since(
     let meta_dir_entries: Vec<DirEntry> = read_dir(meta_path()?)?.collect::<Result<_, _>>()?;
     let dir_entries_cnt = meta_dir_entries.len();
     let mut safe_delete = true;
+    let mut safety_tripped = false;
     for (i, metadata_folder) in meta_dir_entries.iter().enumerate() {
         let mut meta_file = File::open(metadata_folder.path().join("meta"))?;
         let mut pass_test_file = File::open(metadata_folder.path().join("test"))?;
@@ -89,8 +91,18 @@ pub fn prune_backups_since(
             has_succeeded = true;
             let mut metadata = Vec::new();
             meta_file.read_to_end(&mut metadata)?;
-            let metadata = postcard::from_bytes::<BackupMetadata>(&metadata)?;
-            if (UNIX_EPOCH + metadata.time).duration_since(since).is_ok() {
+            let metadata = compat::read_metadata_verify(&metadata, key)?;
+            let mut is_trusted = true;
+            if !trust_legacy {
+                match metadata.trusted {
+                    Trusted::Verifiable => {}
+                    Trusted::NoHash => {
+                        safety_tripped = true;
+                        is_trusted = false;
+                    }
+                }
+            }
+            if !is_trusted || (UNIX_EPOCH + metadata.time).duration_since(since).is_ok() {
                 backup_ids_live.push(BackupFolderWithKey {
                     backup: metadata_folder
                         .path()
@@ -196,6 +208,9 @@ pub fn prune_backups_since(
         for chunk in chunks_to_remove {
             fs::remove_file(chunk_path()?.join(id_to_name(&chunk)))?;
         }
+    }
+    if safety_tripped {
+        return Err(Error::InsecureMetadata);
     }
     Ok(backup_ids_to_prune.len() as u64)
 }

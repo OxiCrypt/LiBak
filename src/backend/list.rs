@@ -18,7 +18,10 @@
 
 //! The list of backups the GUI shows.
 
-use crate::{BackupMetadata, Error, backend::common::meta_path};
+use crate::{
+    BackupMetadata, Error,
+    backend::{common::meta_path, compat::read_metadata_unverified},
+};
 use std::{ffi::OsString, fs};
 
 /// One entry in the backup list. `id` is the hex directory name, which is exactly
@@ -40,7 +43,7 @@ pub(crate) fn list_backups() -> Result<Vec<BackupSummary>, Error> {
         let Ok(bytes) = fs::read(entry.path().join("meta")) else {
             continue;
         };
-        let Ok(metadata) = postcard::from_bytes::<BackupMetadata>(&bytes) else {
+        let Ok(metadata) = read_metadata_unverified(&bytes) else {
             continue;
         };
         backups.push(BackupSummary {
