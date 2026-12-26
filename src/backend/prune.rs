@@ -74,9 +74,11 @@ pub fn prune_backups_since(
     let mut safety_tripped = false;
     for (i, metadata_folder) in meta_dir_entries.iter().enumerate() {
         let Ok(mut meta_file) = File::open(metadata_folder.path().join("meta")) else {
+            safe_delete = false;
             continue;
         };
         let Ok(mut pass_test_file) = File::open(metadata_folder.path().join("test")) else {
+            safe_delete = false;
             continue;
         };
         let mut pass_test_vec = Vec::new();
