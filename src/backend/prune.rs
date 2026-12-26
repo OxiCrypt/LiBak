@@ -29,7 +29,7 @@ use std::{fs::File, fs::read_dir, time};
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 use zeroize::Zeroizing;
 
-use crate::Error::{self, InvariantsFailed};
+use crate::Error::{self, CryptoError, InvariantsFailed, TooShort};
 use crate::Trusted;
 use crate::backend::common::{chunk_path, manifest_path, meta_path};
 use crate::backend::compat;
@@ -73,11 +73,17 @@ pub fn prune_backups_since(
     let mut safe_delete = true;
     let mut safety_tripped = false;
     for (i, metadata_folder) in meta_dir_entries.iter().enumerate() {
-        let mut meta_file = File::open(metadata_folder.path().join("meta"))?;
-        let mut pass_test_file = File::open(metadata_folder.path().join("test"))?;
+        let Ok(mut meta_file) = File::open(metadata_folder.path().join("meta")) else {
+            continue;
+        };
+        let Ok(mut pass_test_file) = File::open(metadata_folder.path().join("test")) else {
+            continue;
+        };
         let mut pass_test_vec = Vec::new();
         let mut nonce_internal = [0u8; 24];
-        pass_test_file.read_exact(&mut nonce_internal)?;
+        let Ok(()) = pass_test_file.read_exact(&mut nonce_internal) else {
+            continue;
+        };
         pass_test_file.read_to_end(&mut pass_test_vec)?;
         let mut has_succeeded = false;
         for (j, key) in keys.iter().enumerate() {
@@ -91,7 +97,13 @@ pub fn prune_backups_since(
             has_succeeded = true;
             let mut metadata = Vec::new();
             meta_file.read_to_end(&mut metadata)?;
-            let metadata = compat::read_metadata_verify(&metadata, key)?;
+            let metadata = match compat::read_metadata_verify(&metadata, key) {
+                Ok(m) => m,
+                Err(e) => match e {
+                    CryptoError | TooShort => continue,
+                    _ => return Err(e),
+                },
+            };
             let mut is_trusted = true;
             if !trust_legacy {
                 match metadata.trusted {
@@ -210,7 +222,10 @@ pub fn prune_backups_since(
         }
     }
     if safety_tripped {
-        return Err(Error::InsecureMetadata);
+        return Err(Error::PartialFailure(
+            backup_ids_to_prune.len() as u64,
+            Box::new(Error::InsecureMetadata),
+        ));
     }
     Ok(backup_ids_to_prune.len() as u64)
 }

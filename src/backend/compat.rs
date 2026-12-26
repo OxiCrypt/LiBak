@@ -4,7 +4,7 @@ use crate::{
     BackupMetadata, BackupMetadataZero,
     Error::{self, CryptoError},
     Key, VERSION,
-    backend::{common::meta_path, pass_to_key, salt},
+    backend::{common::meta_path, manifest_store::dir_checkup, pass_to_key, salt},
 };
 use std::{
     fs::{self, File},
@@ -47,6 +47,7 @@ pub fn read_metadata_unverified(bytes: &[u8]) -> Result<BackupMetadata, Error> {
     }
 }
 pub fn upgrade_all_with_pass(password: &str) -> Result<u64, Error> {
+    dir_checkup()?;
     let key = pass_to_key(
         password,
         &match salt::read_salt()? {
@@ -57,26 +58,35 @@ pub fn upgrade_all_with_pass(password: &str) -> Result<u64, Error> {
     let mut backups_upgraded = 0;
     for backup in fs::read_dir(meta_path()?)? {
         let backup = backup?;
-        let mut pass_test_file = File::open(backup.path().join("test"))?;
+        let Ok(mut pass_test_file) = File::open(backup.path().join("test")) else {
+            continue;
+        };
         let mut pass_test_vec = Vec::new();
         let mut nonce_internal = [0u8; 24];
-        pass_test_file.read_exact(&mut nonce_internal)?;
+        let Ok(()) = pass_test_file.read_exact(&mut nonce_internal) else {
+            continue;
+        };
         pass_test_file.read_to_end(&mut pass_test_vec)?;
         let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
         if cipher
             .decrypt_in_place(&XNonce::from(nonce_internal), &[], &mut pass_test_vec)
             .is_ok()
         {
-            let mut meta_file = File::open(backup.path().join("meta"))?;
+            let Ok(mut meta_file) = File::open(backup.path().join("meta")) else {
+                continue;
+            };
             let mut metadata_bytes = Vec::new();
             meta_file.read_to_end(&mut metadata_bytes)?;
             if let Ok(ver) = postcard::from_bytes::<u64>(&metadata_bytes)
                 && ver < VERSION
             {
                 if ver == 0 {
-                    let mut metadata = BackupMetadata::from(postcard::from_bytes::<
-                        BackupMetadataZero,
-                    >(&metadata_bytes)?);
+                    let mut metadata = BackupMetadata::from(
+                        match postcard::from_bytes::<BackupMetadataZero>(&metadata_bytes) {
+                            Ok(meta) => meta,
+                            Err(_) => continue,
+                        },
+                    );
                     metadata.trusted = crate::Trusted::Verifiable;
                     metadata.version = VERSION;
                     // Needed in case of extra data or a mismatched version indicator

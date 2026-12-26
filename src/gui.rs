@@ -81,6 +81,15 @@ fn resolve_exclusions(root: &Path, typed: &[String]) -> Result<Vec<PathBuf>, Str
     Ok(resolved)
 }
 
+/// How much a prune got done before it stopped.
+fn deleted_so_far(deleted: u64) -> String {
+    match deleted {
+        0 => "No backups were deleted.".into(),
+        1 => "Deleted 1 old backup.".into(),
+        n => format!("Deleted {n} old backups."),
+    }
+}
+
 /// Turns an error into something a non-technical person can act on.
 fn describe(e: &Error) -> String {
     match e {
@@ -112,6 +121,9 @@ fn describe(e: &Error) -> String {
         }
         Error::TooShort => {
             "A backup's information file is cut short, probably by an interrupted backup or damaged disk. It can't be read.".into()
+        }
+        Error::PartialFailure(done, cause) => {
+            format!("{} Then it stopped: {}", deleted_so_far(*done), describe(cause))
         }
         Error::Postcard(_)
         | Error::ContentDefinedChunking(_)
@@ -206,9 +218,12 @@ fn run_prune(ui: &AppWindow, cutoff: SystemTime, password: Zeroizing<String>, tr
                     };
                     show_message(&ui, message, false);
                 }
-                Err(Error::InsecureMetadata) if !trust_legacy => {
+                Err(Error::PartialFailure(deleted, cause))
+                    if !trust_legacy && matches!(*cause, Error::InsecureMetadata) =>
+                {
                     // Everything with a verifiable date was already pruned, so the list changed.
                     refresh(&ui);
+                    show_message(&ui, deleted_so_far(deleted), false);
                     PENDING_PRUNE.with(|p| *p.borrow_mut() = Some((password, cutoff)));
                     ui.set_legacy_prompt(true);
                 }

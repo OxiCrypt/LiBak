@@ -133,6 +133,8 @@ pub enum Error {
     InvalidVersion,
     /// The Metadata is too short
     TooShort,
+    /// Prune needs this for reporting partial failures.
+    PartialFailure(u64, Box<Error>),
 }
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {
