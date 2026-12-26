@@ -111,7 +111,7 @@ pub fn export_backup(
         &mut File::open(meta_backup_dir.join("test"))?,
     )?;
     archive.append_file("salt", &mut File::open(salt_path()?)?)?;
-    drop(archive);
+    archive.into_inner()?.sync_all()?;
     fs::rename(target.with_added_extension("tmp"), target)?;
     Ok(())
 }
