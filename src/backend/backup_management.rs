@@ -2,8 +2,8 @@
 
 use std::{
     ffi::OsStr,
-    fs::File,
-    io::{Read, Write},
+    fs::{self, File},
+    io::Read,
     path::Path,
     sync::Mutex,
 };
@@ -50,8 +50,8 @@ pub fn export_backup(
     cipher
         .decrypt_in_place(&XNonce::from(nonce_internal), &[], &mut pass_test_vec)
         .map_err(|_| Error::InvalidPassword)?;
-    let target_vec = Vec::new();
-    let mut archive = tar::Builder::new(target_vec);
+    let target_file = File::create(target.with_added_extension("tmp"))?;
+    let mut archive = tar::Builder::new(target_file);
     let manifests = read_manifests(backup_id, &key)?;
     let num_manifests = manifests.len();
     for (i, manifest) in manifests.iter().enumerate() {
@@ -111,8 +111,9 @@ pub fn export_backup(
         &mut File::open(meta_backup_dir.join("test"))?,
     )?;
     archive.append_file("salt", &mut File::open(salt_path()?)?)?;
-    let mut target_file = File::create(target)?;
-    Ok(target_file.write_all(&archive.into_inner()?)?)
+    drop(archive);
+    fs::rename(target.with_added_extension("tmp"), target)?;
+    Ok(())
 }
 /// Unpacks an export into the store. The tar's salt has to match this machine's, or
 /// this machine has to have none yet. No password needed, it's all still encrypted.

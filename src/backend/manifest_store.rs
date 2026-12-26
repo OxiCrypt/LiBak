@@ -78,10 +78,17 @@ pub(super) fn write_manifests(
             &aad,
             &mut *serialized_manifest,
         )?;
-        let mut manifile = File::create(manifest_dir.join(id_to_name(&id)))?;
-        manifile.write_all(&(i as u64).to_le_bytes())?;
-        manifile.write_all(&nonce_internal)?;
-        manifile.write_all(&serialized_manifest)?;
+        let manifile_final_dst = manifest_dir.join(id_to_name(&id));
+        let mut manifile_tmp = File::create(manifile_final_dst.with_added_extension("tmp"))?;
+        manifile_tmp.write_all(&(i as u64).to_le_bytes())?;
+        manifile_tmp.write_all(&nonce_internal)?;
+        manifile_tmp.write_all(&serialized_manifest)?;
+        manifile_tmp.sync_all()?;
+        drop(manifile_tmp);
+        fs::rename(
+            manifile_final_dst.with_added_extension("tmp"),
+            manifile_final_dst,
+        )?;
     }
     Ok(())
 }

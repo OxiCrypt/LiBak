@@ -168,7 +168,8 @@ pub(crate) fn full_backup(
     let backup_id = random();
     write_manifests(&manifests, backup_id, &key)?;
     fs::create_dir(meta_path()?.join(id_to_name(&backup_id)))?;
-    let mut meta_file = File::create(meta_path()?.join(id_to_name(&backup_id)).join("meta"))?;
+    let meta_final_dst = meta_path()?.join(id_to_name(&backup_id)).join("meta");
+    let mut meta_tmp_file = File::create(meta_final_dst.with_added_extension("tmp"))?;
     let metadata = BackupMetadata {
         version: crate::VERSION,
         time: SystemTime::now()
@@ -184,15 +185,22 @@ pub(crate) fn full_backup(
     let mut data = Vec::with_capacity(size);
     data.extend(std::iter::repeat_n(0, size));
     postcard::to_slice(&metadata, data.as_mut_slice())?;
-    meta_file.write_all(&data)?;
-    meta_file.write_all(blake3::keyed_hash(&key.0, &data).as_slice())?;
-    let mut passwd_check_file =
-        File::create(meta_path()?.join(id_to_name(&backup_id)).join("test"))?;
+    meta_tmp_file.write_all(&data)?;
+    meta_tmp_file.write_all(blake3::keyed_hash(&key.0, &data).as_slice())?;
+    meta_tmp_file.sync_all()?;
+    drop(meta_tmp_file);
+    let test_final_dst = meta_path()?.join(id_to_name(&backup_id)).join("test");
+    let mut passwd_check_file_tmp = File::create(test_final_dst.with_added_extension("tmp"))?;
     let nonce_internal: [u8; 24] = random();
     let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
     let mut test = Vec::from(super::PASS_TEST_CONTENTS);
     cipher.encrypt_in_place(&XNonce::from(nonce_internal), &[], &mut test)?;
-    passwd_check_file.write_all(&nonce_internal)?;
-    passwd_check_file.write_all(&test)?;
+    passwd_check_file_tmp.write_all(&nonce_internal)?;
+    passwd_check_file_tmp.write_all(&test)?;
+    passwd_check_file_tmp.sync_all()?;
+    drop(passwd_check_file_tmp);
+    // avoid testless meta
+    fs::rename(test_final_dst.with_added_extension("tmp"), test_final_dst)?;
+    fs::rename(meta_final_dst.with_added_extension("tmp"), meta_final_dst)?;
     Ok(backup_id)
 }

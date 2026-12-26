@@ -64,10 +64,7 @@ pub(super) enum ScanResult {
 #[derive(Clone, Deserialize, Serialize)]
 pub(super) enum Manifest {
     /// The chunk ids that make up the file, in order.
-    File {
-        path: PathBuf,
-        chunks: Vec<Id>,
-    },
+    File { path: PathBuf, chunks: Vec<Id> },
     /// `content` is the names of everything directly inside. Restore checks the
     /// folder against it to catch stuff being added or removed.
     Directory {

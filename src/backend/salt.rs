@@ -22,7 +22,8 @@ use super::common::libak_path;
 use crate::Error;
 use rand::random;
 use std::{
-    fs,
+    fs::{self, File},
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -62,7 +63,11 @@ pub(super) fn get_or_create_salt() -> Result<Salt, Error> {
         fs::create_dir_all(parent)?;
     }
     let salt: Salt = random();
-    fs::write(path, salt)?;
+    let mut salt_file = File::create(path.with_added_extension("tmp"))?;
+    salt_file.write_all(&salt)?;
+    salt_file.sync_all()?;
+    drop(salt_file);
+    fs::rename(path.with_added_extension("tmp"), path)?;
     Ok(salt)
 }
 
@@ -88,7 +93,11 @@ pub(crate) fn import_salt(file: &Path) -> Result<(), Error> {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
-            fs::write(path, new)?;
+            let mut salt_file = File::create(path.with_added_extension("tmp"))?;
+            salt_file.write_all(&new)?;
+            salt_file.sync_all()?;
+            drop(salt_file);
+            fs::rename(path.with_added_extension("tmp"), path)?;
             Ok(())
         }
     }
