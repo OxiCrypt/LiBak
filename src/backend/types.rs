@@ -20,7 +20,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, ffi::OsStr, path::PathBuf};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop};
 /// A chunk id or a manifest name hash. Always a keyed blake3 hash, 32 bytes.
 pub(super) type Id = [u8; 32];
 /// Hex, which is what chunk and manifest files are named.
@@ -37,19 +37,10 @@ pub(super) fn name_to_id(name: &OsStr) -> Option<Id> {
     }
     None
 }
-/// A new chunk ready to be written: its nonce, its id, and the compressed and
-/// encrypted data.
-#[derive(Zeroize, ZeroizeOnDrop)]
-pub(super) struct ProcessedChunk {
-    pub(super) nonce: [u8; 24],
-    pub(super) id: Id,
-    pub(super) data: Zeroizing<Vec<u8>>,
-}
-/// What chunking a file gives back. `chunks` is only the NEW chunks to write,
+/// What chunking a file gives back.
 /// `manifest` is every chunk id in the file, in order.
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub(super) struct ProcessedFile {
-    pub(super) chunks: Vec<ProcessedChunk>,
     pub(super) manifest: Vec<Id>,
 }
 /// One thing `scan` found. Paths are relative to the folder being backed up.

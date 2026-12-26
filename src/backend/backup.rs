@@ -105,17 +105,7 @@ pub(super) fn backup(
         match file {
             ScanResult::File(path) => {
                 let file = File::open(root.join(&path))?;
-                let processed_file = process_file(&file, key, &store_hashes)?;
-                for i in &processed_file.chunks {
-                    let chunk_final_dst = store_dir.join(id_to_name(&i.id));
-                    let mut chunk_file = File::create(chunk_final_dst.with_added_extension("tmp"))?;
-                    chunk_file.write_all(&i.nonce)?;
-                    chunk_file.write_all(i.data.as_slice())?;
-                    chunk_file.sync_all()?;
-                    _ = store_hashes.insert(i.id);
-                    drop(chunk_file);
-                    fs::rename(chunk_final_dst.with_added_extension("tmp"), chunk_final_dst)?;
-                }
+                let processed_file = process_file(&file, key, &mut store_hashes, store_dir)?;
                 parent_helper(&path, &mut folder_indexes, &mut manifests)?;
                 manifests.push(Manifest::File {
                     path,

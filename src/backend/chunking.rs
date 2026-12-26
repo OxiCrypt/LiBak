@@ -18,11 +18,16 @@
 
 //! Splitting a file into chunks, then hashing, compressing and encrypting the new ones.
 
-use super::types::{ProcessedChunk, ProcessedFile};
-use crate::{Error, Key};
+use super::types::ProcessedFile;
+use crate::{Error, Key, backend::types::id_to_name};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::AeadInOut};
 use fastcdc::v2020::StreamCDC;
-use std::{collections::HashSet, fs::File};
+use std::{
+    collections::HashSet,
+    fs::{self, File},
+    io::Write,
+    path::Path,
+};
 use zeroize::Zeroizing;
 /// Splits a file with `FastCDC` (512 KiB min, 2 MiB average, 8 MiB max) and hashes
 /// every chunk. Only chunks that aren't in the store or earlier in this file get
@@ -30,13 +35,11 @@ use zeroize::Zeroizing;
 pub(super) fn process_file(
     file: &File,
     key: &Key,
-    store_hashes: &HashSet<[u8; 32]>,
+    store_hashes: &mut HashSet<[u8; 32]>,
+    store_dir: &Path,
 ) -> Result<ProcessedFile, Error> {
     let chunker = StreamCDC::new(file, 1024 * 512, 1024 * 1024 * 2, 1024 * 1024 * 8);
-    let mut final_file = ProcessedFile {
-        chunks: vec![],
-        manifest: vec![],
-    };
+    let mut final_file = ProcessedFile { manifest: vec![] };
     let mut seen_chunks = HashSet::new();
     let cipher = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(key.0));
     for chunk in chunker {
@@ -56,11 +59,14 @@ pub(super) fn process_file(
                 data_copy.len() as u64,
             )?;
             cipher.encrypt_in_place(&nonce, &id, &mut *compressed)?;
-            final_file.chunks.push(ProcessedChunk {
-                nonce: nonce_internal,
-                id,
-                data: compressed,
-            });
+            let chunk_final_dst = store_dir.join(id_to_name(&id));
+            let mut chunk_file = File::create(chunk_final_dst.with_added_extension("tmp"))?;
+            chunk_file.write_all(&nonce_internal)?;
+            chunk_file.write_all(&compressed)?;
+            chunk_file.sync_all()?;
+            _ = store_hashes.insert(id);
+            drop(chunk_file);
+            fs::rename(chunk_final_dst.with_added_extension("tmp"), chunk_final_dst)?;
         }
     }
     Ok(final_file)
