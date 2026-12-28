@@ -20,6 +20,8 @@
 
 use super::types::{ScanResult, SymlinkType};
 use crate::Error::{self, InvariantsFailed};
+#[cfg(windows)]
+use std::path::PathBuf;
 use std::{fs, path::Path};
 /// Walks `path` and returns everything in it, folders before their contents. Skips
 /// excluded paths (exact match, absolute or relative to `root`) and anything that
@@ -73,6 +75,26 @@ pub(super) fn scan(root: &Path, path: &Path, exclude: &[&Path]) -> Result<Vec<Sc
                 .to_owned(),
         ));
     }
-
+    #[cfg(windows)]
+    {
+        for i in &mut files {
+            match i {
+                ScanResult::File(path) => {
+                    normalize_windows(path)?;
+                }
+                ScanResult::Symlink(path_from, _, _) => {
+                    normalize_windows(path_from)?;
+                }
+                ScanResult::Folder(path) => {
+                    normalize_windows(path)?;
+                }
+            }
+        }
+    }
     Ok(files)
+}
+#[cfg(windows)]
+fn normalize_windows(path: &mut PathBuf) -> Result<(), Error> {
+    *path = PathBuf::from(path.to_str().ok_or(Error::InvalidPath)?.replace("\\", "/"));
+    Ok(())
 }

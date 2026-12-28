@@ -122,6 +122,9 @@ fn describe(e: &Error) -> String {
         Error::TooShort => {
             "A backup's information file is cut short, probably by an interrupted backup or damaged disk. It can't be read.".into()
         }
+        Error::InvalidPath => {
+            "A file or folder has a name that isn't valid text, so LiBak can't back it up. Rename it and try again.".into()
+        }
         Error::PartialFailure(done, cause) => {
             format!("{} Then it stopped: {}", deleted_so_far(*done), describe(cause))
         }

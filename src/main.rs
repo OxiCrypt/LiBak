@@ -88,6 +88,8 @@ pub enum Error {
     MysteriousStringConversionError,
     /// why is there something in the store that has an invalid hash
     InvalidHash,
+    /// Path has Non-UTF8 chars
+    InvalidPath,
     /// What how did you get this why are you reading this anyway this is impossible(should be)
     InvariantsFailed,
     /// Why do you not have a local data directory
