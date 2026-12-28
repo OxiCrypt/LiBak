@@ -2,7 +2,7 @@
 
 use std::{
     ffi::OsStr,
-    fs::{self, File},
+    fs::{self, File, OpenOptions, read_dir},
     io::Read,
     path::Path,
     sync::Mutex,
@@ -143,6 +143,60 @@ pub fn import_backup(tar_path: &Path, progress: &Mutex<f64>) -> Result<(), Error
         return Err(Error::SaltMismatch);
     }
     let file = File::open(tar_path)?;
-    tar::Archive::new(file).unpack(libak_path()?)?;
+    let libak_tmp_path = libak_path()?.with_added_extension("tmp");
+    if libak_tmp_path.exists() {
+        fs::remove_dir_all(&libak_tmp_path)?;
+    }
+    tar::Archive::new(file).unpack(&libak_tmp_path)?;
+    sync_dir(&libak_tmp_path)?;
+    fs::rename(libak_tmp_path.join("salt"), libak_path()?.join("salt"))?;
+    if libak_tmp_path.join("chunks").exists() {
+        for entry in read_dir(libak_tmp_path.join("chunks"))? {
+            let path = entry?.path();
+            fs::rename(
+                &path,
+                chunk_path()?.join(path.file_name().ok_or(Error::InvariantsFailed)?),
+            )?;
+        }
+    }
+    if libak_tmp_path.join("manifests").exists() {
+        for entry in read_dir(libak_tmp_path.join("manifests"))? {
+            let path = entry?.path();
+            let target_path =
+                manifest_path()?.join(path.file_name().ok_or(Error::InvariantsFailed)?);
+            if target_path.exists() {
+                continue;
+            }
+            fs::rename(&path, &target_path)?;
+        }
+    }
+    if libak_tmp_path.join("meta").exists() {
+        for entry in read_dir(libak_tmp_path.join("meta"))? {
+            let path = entry?.path();
+            let target_path = meta_path()?.join(path.file_name().ok_or(Error::InvariantsFailed)?);
+            if target_path.exists() {
+                continue;
+            }
+            fs::rename(&path, &target_path)?;
+        }
+    }
+    fs::remove_dir_all(&libak_tmp_path)?;
+    Ok(())
+}
+fn sync_dir(dir: &Path) -> Result<(), Error> {
+    for entry in read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            sync_dir(&entry.path())?;
+        } else if entry.file_type()?.is_file() {
+            OpenOptions::new()
+                .write(true)
+                .open(entry.path())?
+                .sync_all()?;
+        } else {
+            // Tampering
+            return Err(Error::CryptoError);
+        }
+    }
     Ok(())
 }
